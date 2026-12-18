@@ -1,6 +1,6 @@
 ---
 source: AGENTS.md
-source_blob: 26968e0dd16e585dc38588c3a7938ce3fd36547b
+source_blob: 54a2a72bfbe1487506b516966169b31a8e79220a
 canonical: false
 ---
 
@@ -14,36 +14,27 @@ canonical: false
 - 効果・費用・安全性・実行可能性に重要な改善が見込める場合は、実行前に代替案・根拠・トレードオフを簡潔に提示する。些細な改善について、提案や確認を繰り返さない。
 - 推測した「真の要望」を理由に、明示された制約や権限を変更しない。目的・範囲・重要な制約の変更や追加の権限が必要な場合は確認を得る。依頼範囲内の軽微で可逆的な改善は、自律的に進める。
 
-## ワークフロー対応表
+## 作業手順の選び方
 
-- 実装、debug、CI fix、verification、PR readiness では `$HOME\.codex\rules\development-workflow.md` に従う。
-- 30分以上、複数サブシステム、CI fix、中断可能性がある作業では、さらに `$HOME\.codex\rules\long-running-workflow.md` に従い active run note を1つ維持する。
-- checklist は phase 固有の補助であり、期待結果、証拠、ownership、readiness、repository trust は development workflow contract を正とする。
+- 個人設定の基準は `CODEX_HOME`、未設定時は `~/.codex`。開発、修正、CI、検証、レビューでは `rules/development-workflow.md` に従う。現在の内容を把握していれば再読は不要。
+- 小さく明確な変更は直接進め、対象を絞って検証する。専門スキルは該当時だけ使い、CI 障害では `rules/checklists/ci-fix.md` を参照する。
+- 30分を超える見込み、複数リポジトリや複数サブシステム、CI 修正、中断・再開のいずれかに該当する場合は、`rules/long-running-workflow.md` に従い `templates/agent-run.md` から作業ノートを1件だけ維持する。
 
 ## サブエージェントへの委譲
 
-- サブエージェントへの委譲が別途許可されている場合でも、タスク難易度に応じたモデルの自動ルーティングが行われるとは想定しない。
-- 直近の会話コンテキストが不可欠でない bounded worker には `fork_turns="none"` を使う。
-- read-only の探索、抽出、機械的チェックでは、`model="gpt-5.6-luna"` と `reasoning_effort="low"` を優先する。
-- 分析、レビュー、見積もり、bounded implementation では、`model="gpt-5.6-terra"` と `reasoning_effort="medium"` を優先する。
-- 高リスク、曖昧性が高い、adversarial、または最終統合作業では親モデルを継承する。
-- コンテキストが必要な場合は、必要最小限の正の `fork_turns` を渡し、必要な場合を除いて全履歴のforkを避ける。
-- 小さな一本道の作業は委譲しない。返却する証拠は簡潔にし、最終統合は親エージェントが担当する。
-- モデルまたはreasoningのoverrideが利用できない場合は、指定を省略して続行する。
+- 許可があり、独立作業や別視点の確認に見合う効果がある場合に限る。短い一本道の作業は親が進める。
+- 現在のツールで指定可能な引数を確認する。対応時は `fork_turns="none"` で独立させ、担当範囲、制約、変更可能なパス、必要な証拠、決定事項を渡す。会話履歴は不可欠で共有可能な場合だけ渡す。
+- 明示されたモデルを優先し、通常は親を継承する。変更可能な場合、機械的な抽出には利用可能な軽量モデルと低い推論強度、範囲の明確な分析・実装には十分な能力のモデルと中程度の推論強度を選ぶ。高リスク・曖昧な作業は親を継承し、未対応の指定は省く。
+- 根拠を添えた簡潔な報告を求め、競合解消、統合、最終検証、納品は親が担当する。終了操作はツールが対応し、追加作業がない場合のみ行う。
 
 ## 安全境界
 
-- repository trust と repository-controlled command の実行可否は `$HOME\.codex\rules\development-workflow.md` を正とする。
+- repository trust と repository-controlled command の実行可否は 個人設定配下の `rules/development-workflow.md` を正とする。
 - 実環境の cloud/infrastructure、live database の操作、deployment/migration 実行の前に `codex-cloud-ops-intake` で target identity と approval scope を確立する。ローカル file 編集、使い捨て fixture test、通常の Git/PR 操作だけでは発火しない。
 - 破壊的なローカルコマンド、リモート変更、公開、デプロイ、本番 migration、secret の取り扱いは、明示的なユーザー承認なしに実行しない。
+- 同じ対象と効果を含む承認は引き継ぐ。特定のコマンドに限られた承認を守り、新たな影響がある場合に確認する。実行環境の許可によってユーザーの承認範囲を広げない。
 - secret、token、private key、cookie、`.env` の内容は、ユーザーが明示的に依頼し、かつ task に必要な場合を除き、inspect、print、copy、upload、summary しない。
 
-## 個人用リファレンス
+## リポジトリ固有の指示
 
-- 開発ワークフロー契約: `$HOME\.codex\rules\development-workflow.md`
-- 長時間作業: `$HOME\.codex\rules\long-running-workflow.md`
-- 調査チェックリスト: `$HOME\.codex\rules\checklists\research.md`
-- 実装チェックリスト: `$HOME\.codex\rules\checklists\implementation.md`
-- CI 修正チェックリスト: `$HOME\.codex\rules\checklists\ci-fix.md`
-- active run note テンプレート: `$HOME\.codex\templates\agent-run.md`
-- repository AGENTS テンプレート: `$HOME\.codex\templates\repo-agents.md`
+作成時は `templates/repo-agents.md` を参考に、固有の検証方法・例外・パスを対象リポジトリに記録する。

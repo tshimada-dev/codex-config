@@ -1,6 +1,6 @@
 ---
 source: skills/codex-ui-quality-gate/SKILL.md
-source_blob: 4dec3a5fe42ddbfffae14dbff499be863279c599
+source_blob: 179040812d8682c894ad55ee862a8a6c54970a0e
 canonical: false
 ---
 
@@ -25,7 +25,7 @@ frontend、CSS、layout、responsive behavior、canvas/WebGL、images、animatio
 5. 変更が影響する UI state、empty/loading/error state、interaction を確認する。静的 content のみなら visual inspection でよく、無関係な interaction を強制しない。
 6. 恒久修正が必要な finding は evidence とともに `codex-implementation` へ戻し、修正後に gate を再実行する。戻した finding が未検証のまま pass にしない。
 
-subagents が使える場合は、changed route と expected states が明確になってから focused UI verification を worker に任せる。
+局所的な変更は直接確認する。委譲が許可され、担当者がブラウザを使えて分担に利点がある場合に限り、独立した画面や端末の確認を任せる。
 
 最終 UI、関連 environment、supported targets、expected states が変わらなければ、共通契約に従って記録済み browser evidence を再利用する。修正後は影響する state/viewport と無効化された check を再実行し、報告 phase に移るだけで無影響の確認を繰り返さない。
 

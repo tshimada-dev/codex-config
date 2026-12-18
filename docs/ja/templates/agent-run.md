@@ -1,97 +1,49 @@
 ---
 source: templates/agent-run.md
-source_blob: d59b621da461fe602405d2dc303066f50e8f27c4
+source_blob: f4afdc0b649578db38c8a26a55c804146ba9478a
 canonical: false
 ---
 
-# Agent Run: <task-name>
+# Agent Run: <作業名>
 
-この文書は `templates/agent-run.md` の日本語参考訳です。実際のテンプレートとして使う canonical は英語版です。
+英語版をコピーし、見出しと列名を維持する。時刻にはタイムゾーンを付け、Phase は現在の段階を1つだけ選ぶ。
 
-Location: `$HOME\.codex\runs\<repo-name>\YYYYMMDD-HHMM-<short-task>.md`。ただし repository が run-note convention を定めている場合はそれを優先する。
-Started: `<YYYY-MM-DD HH:MM local>`
-Last updated: `<YYYY-MM-DD HH:MM local>`
+Started: <開始日時>
+Last updated: <最終更新日時>
 Phase: `intake | scouting | planning | debugging | implementation | verification | readiness | paused | handoff`
 
 ## Goal
 
-<この作業が終わったとき、何が true になっているべきか。>
+<確認可能な目標を1文で記載>
 
 ## Scope
 
-- In scope:
-- Out of scope:
+<対象、制約、対象外、承認の範囲>
 
 ## Expected Outcome and Evidence
 
-小さく低リスクな変更では `Outcome: ...; Evidence: ...` の1行でよい。
-
-広い、曖昧、高リスクな作業では次の対応表を使う。
-
-| ID | Acceptance criterion | Evidence | Status |
-| --- | --- | --- | --- |
-| AC-1 | | | pending |
-
-- Non-goals / constraints:
-- Open decisions or authority conflicts:
+<期待結果と確認方法。複雑な作業では条件ごとに表を使う>
 
 ## Skills Used
 
-作業に実質的な影響を与えた Skill だけを記録する。再利用可能な Skill を適用していない場合は `None` と明記する。
-
 | Skill | Purpose | Observable effect | Evidence |
 | --- | --- | --- | --- |
-| `<skill-name>` | | | |
-
-## Research
-
-### Relevant Files
-
--
-
-### Findings
-
--
-
-### Assumptions and Risks
-
--
-
-## Decisions
-
-| Decision | Rationale | Alternatives rejected |
-| --- | --- | --- |
-| | | |
-
-## Implementation Plan
-
--
-
-## Changes
-
-- Product/repository behavior artifacts (implementation-owned):
-- Workflow/evidence artifacts (phase-owned):
+| `<スキル名>` | <目的> | <変化> | <確認結果や成果物> |
 
 ## Verification
 
-- Implementation feedback:
-- Format:
-- Lint:
-- Typecheck:
-- Test:
-- Build:
-- CI:
-- Readiness: `ready | conditionally-ready | not-ready`
-- Residual risk:
+- Test: <コマンドや確認手段、結果、対象版、未確認の範囲>
+- Readiness: `not-ready`
+- Residual risk or skipped optional evidence: <リスクと担当者、またはなし>
 
 ## Current State
 
--
+<直近の確定結果と成果物の場所>
 
 ## Handoff
 
--
+<引き継ぐ判断と理由、障害、制約。なければ「なし」>
 
 ## Next Step
 
--
+<次の行動と担当者、待機条件、または完了なら「なし」>

@@ -1,6 +1,6 @@
 ---
 source: skills/codex-plan-slices/SKILL.md
-source_blob: f2a7bec97259817726e739ab5bb7ed73f12a9863
+source_blob: cf33b6ca09c0cce2e9f29fd675a7da77fda6707c
 canonical: false
 ---
 
@@ -46,7 +46,7 @@ explicit slice が必要な広さの作業で使い、repository context が不�
 
 委譲が許可され、親が有用な作業を進める間に bounded assignment を独立して実行できる場合に subagent を使う。file 数だけでは委譲しない。小さな変更、一本道の緊急修正、tooling が使えない場合、user が使わないよう求めた場合は使わない。
 
-- each worker に bounded task を渡す。
+- 現在使える機能と委譲方針に従う。依存関係、変更可能なパス、完了条件、確認方法を伝え、書き込みの競合を避ける。委譲できない場合は依存順に進める。終了操作は対応している場合に限り、追加作業がない段階で行う。
 - worker には実装または調査だけを任せる。
 - parent は objective、slice list、ownership map、dependency graph、final verification plan、unresolved risks を保持する。
 - worker 結果を統合し、conflicts を解消し、final verification を実行する。

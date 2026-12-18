@@ -136,6 +136,18 @@ try {
     Invoke-ValidatorCase -Name "conditional-with-risk" -Content $conditionalNote -ShouldPass $true
     Invoke-ValidatorCase -Name "conditional-without-risk" -Content ($conditionalNote -replace '- Residual risk or skipped optional evidence: remote CI remains pending\.', '- Residual risk or skipped optional evidence:') -ShouldPass $false -ExpectedCode "RUN011"
 
+    $compact = $validNote -replace '(?ms)^## Research.*?(?=^## Verification)', ''
+    Invoke-ValidatorCase -Name 'compact' -Content $compact -ShouldPass $true
+    Invoke-ValidatorCase -Name 'qualified-skill' -Content ($compact.Replace('codex-implementation','browser:control-in-app-browser')) -ShouldPass $true
+    Invoke-ValidatorCase -Name 'missing-evidence' -Content ($compact.Replace('This test.', '')) -ShouldPass $false -ExpectedCode 'RUN008'
+    Invoke-ValidatorCase -Name 'duplicate-state' -Content ($compact + "`n## Current State`nStale status.") -ShouldPass $false -ExpectedCode 'RUN015'
+    Invoke-ValidatorCase -Name 'fail-first' -Content ($compact.Replace('feedback: passed.', 'feedback: fail-first reproduced, then passed.')) -ShouldPass $true
+    Invoke-ValidatorCase -Name 'failed-final' -Content ($compact.Replace('Test: passed.', 'Test: failed.')) -ShouldPass $false -ExpectedCode 'RUN010'
+    Invoke-ValidatorCase -Name 'wrong-section' -Content ($compact.Replace('- Readiness: `ready`','').Replace('## Current State',"## Current State`n- Readiness: ready")) -ShouldPass $false -ExpectedCode 'RUN013'
+    Invoke-ValidatorCase -Name 'conflicting-readiness' -Content ($compact + "`n- Readiness: unknown") -ShouldPass $false -ExpectedCode 'RUN013'
+    Invoke-ValidatorCase -Name 'no-skills' -Content ($compact -replace '(?m)^\| `codex-implementation` .*$', '| None | — | — | — |') -ShouldPass $true
+    Invoke-ValidatorCase -Name 'mixed-none' -Content ($compact.Replace('## Verification',"| None | — | — | — |`n## Verification")) -ShouldPass $false -ExpectedCode 'RUN008'
+
     if ($LASTEXITCODE -ne 0) {
         throw "Validator cases leaked native exit code $LASTEXITCODE"
     }

@@ -93,8 +93,9 @@ Example skeleton:
 #!/bin/sh
 set -eu
 
-SUCCESS_MARKER=/tmp/example-deploy-success
-rm -f "$SUCCESS_MARKER"
+umask 077
+SUCCESS_MARKER='<verified-private-run-dir>/success'
+[ ! -e "$SUCCESS_MARKER" ] && [ ! -L "$SUCCESS_MARKER" ] || exit 1
 
 [ "$(hostname)" = "<expected-hostname>" ]
 [ -f "<required-file>" ]
@@ -119,10 +120,10 @@ ssh -tt -i "<private-key-path>" `
   -o BatchMode=yes `
   -o ConnectTimeout=7 `
   -o StrictHostKeyChecking=yes `
-  <user>@<host> "doas sh /tmp/<one-shot-script>.sh"
+  <user>@<host> "doas sh <verified-private-run-dir>/install.sh"
 ```
 
-Replace the example `/tmp` path with the verified private staging path when the target is multi-user. Treat a hash mismatch, unexpected owner, or permissive mode as a stop condition.
+Use one fresh, private directory per attempt for the script and marker. Substitute its verified absolute path in all three examples before execution. Use a path with safe shell characters, verify the directory owner and mode 0700, check the script hash and require the marker to be absent before launch. Stop on a mismatch or link. A marker only triggers independent verification.
 
 Before opening the terminal, tell the user:
 
@@ -141,7 +142,7 @@ Do not scrape the interactive terminal for credentials or rely only on its proce
 ssh -i "<private-key-path>" `
   -o BatchMode=yes `
   -o StrictHostKeyChecking=yes `
-  <user>@<host> "test -f /tmp/<success-marker>"
+  <user>@<host> "test -f <verified-private-run-dir>/success"
 ```
 
 While waiting:
@@ -169,7 +170,7 @@ Do not reuse or cache the password, and do not broaden doas policy to avoid the 
 ## 7. Finish cleanly
 
 - Remove local temporary scripts created solely for the operation.
-- Remove remote unprivileged temporary files when safe and authorized. Root-owned `/tmp` markers may be left until reboot if deleting them would require unnecessary elevation.
+- Remove remote unprivileged temporary files when safe and authorized. Root-owned markers in the private directory may be left until reboot if deleting them would require unnecessary elevation.
 - Leave the user's visible terminal open when its output is useful for review; tell the user it can be closed afterward.
 - Report what changed, what was verified, which safety gates remain disabled, and any residual issue.
 - Classify readiness honestly. Successful installation does not erase an external HTTP, DNS, network, or application failure found during verification.

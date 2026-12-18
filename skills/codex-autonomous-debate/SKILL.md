@@ -1,11 +1,13 @@
 ---
 name: codex-autonomous-debate
-description: Run a deterministic, state-driven autonomous debate among the materially distinct camps that shape a disputed question. Code controls phase, speaker, retries, ledger state, and terminal validity while agents own the arguments. Use when the user asks positions or factions to debate directly, reach their own conclusion, or expose the decisive fault lines. Do not use for a simple pros-and-cons summary.
+description: Run a controller-driven multi-agent debate when the user wants distinct camps to engage directly, challenge one another, and reach their own conclusion. Prefer single-agent analysis for ordinary recommendations, comparisons, or a pros-and-cons summary.
 ---
 
 # Codex Autonomous Debate
 
 Run an adversarial discussion that changes a visible argument state instead of repeating fixed-round speeches. Treat the parent as a non-participating transport and evidence supervisor, not another camp or an automatic voter. Code, not the parent prompt, owns procedural state.
+
+Use this heavier workflow when the exchange itself or an auditable record of independent submissions matters. Explain the extra turns and time before launch. More agents do not guarantee better decisions. Honor an explicit request for this format.
 
 Before spawning participants, read [the state-driven debate protocol](references/debate-state-protocol.md) and [the deterministic controller protocol](references/controller-protocol.md). When producing the default HTML artifact, also read [the group chat artifact reference](references/group-chat-ui.md).
 
@@ -13,6 +15,7 @@ Before spawning participants, read [the state-driven debate protocol](references
 
 - State one proposition that can be affirmed, rejected, or answered by a concrete policy choice.
 - Classify it as `FORECAST`, `CAUSAL`, `FACTUAL`, or `POLICY` and freeze the type and decision rule before spawning participants. For a forecast, define the target event, horizon, resolution source, and numerical YES/NO threshold; for other types, define the observable evidence or policy criteria that select each outcome.
+- Freeze the exact decision options, including material conditions, burden of proof, and any tie or missing-evidence default. Give everyone the same options and initialize the controller with one `--decision-option` per choice.
 - Select two to four materially distinct real-world camps. Give every voting camp a positive conclusion and burden of proof; disproving another camp is not sufficient.
 - Use the required `OPENING`, `CROSS_EXAM`, `RESPONSE`, and `UPDATE` phases, then as many `CRUCIAL_DISPUTE` cycles as materially advance the state. Do not configure three or six cycles as a normal limit.
 - Initialize `scripts/debate_controller.py` with a durable state path, stable debate ID, canonical participant IDs, and roles. Keep its default `event_limit` of 10000 and disabled `time_limit_seconds` unless a different generous emergency safety envelope is justified.
@@ -68,11 +71,11 @@ Spawn in reverse `OPENING` order so the opener is spawned last. Wait until the p
 
 For a `FORECAST`, collect a private `PRIOR` from every voting camp after readiness and before `START OPENING`. Keep every checkpoint forecast hidden from peers until all required records for that checkpoint arrive. An assigned advocacy position does not determine the forecast value.
 
-For every response, append the verbatim text to the transcript, map only its explicit protocol fields into a structured action envelope with a stable `event_id`, and submit that envelope to the controller. On rejection, do not broadcast or advance; request a correction for the stated reason. On acceptance, broadcast the unchanged statement to the other participants, derive `LEDGER_SNAPSHOT` from serialized controller state, then use `followup_task` only for the controller-returned `next_actor` and `next_action`. Do not advance a phase, speaker, Claim ID, or terminal state manually.
+For every response, append the verbatim text to the transcript, map only its explicit protocol fields into a structured action envelope with a stable `event_id`, and submit that envelope to the controller. On rejection, do not broadcast or advance; request a correction for the stated reason. On acceptance, broadcast only public statements unchanged, derive `LEDGER_SNAPSHOT` from serialized controller state, then use `followup_task` only for the controller-returned `next_actor` and `next_action`. Do not advance a phase, speaker, Claim ID, or terminal state manually.
 
 ## Enforce argument quality
 
-- Maintain the assigned operative conclusion while meeting its positive burden. Concede warranted claims without silently changing camps.
+- Make the strongest case for the assigned position. Explicitly concede, narrow, or withdraw claims when warranted and record what changed in the ledger. At resolution, apply the frozen rule even when it defeats the assigned position.
 - Address the strongest reasonable competing interpretation and separate Evidence Card findings, inference, definition, value, and prediction.
 - Do not invent statistics, studies, quotations, laws, technical capabilities, or named cases.
 - Avoid personal attacks, motive claims, topic drift, repeated slogans, and compromise for its own sake.
@@ -97,7 +100,7 @@ Require every voting camp to submit independently and privately before seeing an
 RESOLUTION_CANDIDATE
 OUTCOME: CONSENSUS | CONSENSUS_WITH_RESERVATIONS | WINNER | DEADLOCK
 WINNER: <CAMP | NONE>
-DECISION: <operative conclusion or action>
+DECISION: <one exact frozen option>
 AGREED_POINTS:
 - <point with Claim Ledger IDs>
 RESERVATIONS:
@@ -105,7 +108,7 @@ RESERVATIONS:
 CONFLICTS:
 - <incompatible objection with Claim Ledger IDs>
 RATIONALE:
-- <reason tied to the frozen decision rule>
+- <apply each required condition and any tie/default rule to the evidence>
 ```
 
 Do not put the submitting camp's identity in candidate text. Submit each candidate to the controller, which records private provenance, withholds it from renderer-safe metadata, and assigns deterministic content-derived IDs after every advocate submits.

@@ -32,7 +32,8 @@ jobs:
             'scripts/validate-development-workflow.ps1',
             'scripts/validate-run-note.ps1',
             'skills/codex-clean-local-state/scripts/wait_and_execute.ps1',
-            'skills/codex-claude-code-reviewer/scripts/invoke-claude-review.ps1'
+            'skills/codex-claude-code-reviewer/scripts/invoke-claude-review.ps1',
+            'skills/codex-claude-code-reviewer/scripts/test-claude-review.ps1'
           )
 
           foreach ($script in $scripts) {
@@ -70,6 +71,10 @@ jobs:
       - name: Validate run-note contract
         shell: pwsh
         run: ./scripts/test-run-note-validator.ps1
+
+      - name: Validate external review isolation
+        shell: pwsh
+        run: ./skills/codex-claude-code-reviewer/scripts/test-claude-review.ps1
 
       - name: Validate Codex local-state cleanup safety
         shell: pwsh

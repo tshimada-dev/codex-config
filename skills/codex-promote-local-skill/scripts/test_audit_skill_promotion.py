@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import audit_skill_promotion as audit
 
@@ -83,6 +84,67 @@ class AuditSkillPromotionTest(unittest.TestCase):
         serialized = json.dumps(snapshot)
         self.assertNotIn("DO_NOT_REPORT", serialized)
         self.assertNotIn("this-value", serialized)
+
+    def test_sensitive_paths_are_never_opened_or_included_in_file_hashes(self):
+        paths = [self.old_skill / name for name in (".env.local", "credentials.json", "scripts/cert.PEM")]
+        for path in paths:
+            path.touch()
+        original_open = Path.open
+
+        def guarded_open(path, *args, **kwargs):
+            self.assertNotIn(path, paths)
+            return original_open(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "open", guarded_open):
+            snapshot = audit.snapshot_tree(self.old_skill)
+        self.assertEqual([".env.local", "credentials.json", "scripts/cert.PEM"], snapshot["sensitive_paths"])
+        self.assertEqual(["SKILL.md", "scripts/helper.py"], sorted(snapshot["files"]))
+
+    def test_sensitive_repo_file_stops_verification_before_git(self):
+        (self.repo_skill / "auth.json").touch()
+        with mock.patch.object(audit, "run_git", side_effect=AssertionError("unexpected git access")):
+            with self.assertRaisesRegex(RuntimeError, "sensitive-looking"):
+                audit.verify_installed_skill(repo_root=self.repo, skill_name=self.skill_name, codex_home=self.codex_home)
+
+    def test_rejects_linked_roots_before_resolving_them(self):
+        original_resolve = Path.resolve
+        for linked in (self.old_skill, self.repo_skill, self.installed_skill, self.codex_home / "skills"):
+            with self.subTest(linked=linked):
+                def guarded_resolve(path, *args, **kwargs):
+                    self.assertNotIn(linked, [path, *path.parents])
+                    return original_resolve(path, *args, **kwargs)
+
+                with mock.patch.object(Path, "is_symlink", lambda path: path == linked), \
+                     mock.patch.object(Path, "resolve", guarded_resolve):
+                    with self.assertRaisesRegex(RuntimeError, "unsupported link"):
+                        audit.verify_promotion(
+                            repo_root=self.repo, skill_name=self.skill_name, codex_home=self.codex_home,
+                            old_skill_path=self.old_skill, source_snapshot_path=self.snapshot_path,
+                        )
+
+    def test_snapshot_rejects_linked_source_root(self):
+        with mock.patch.object(Path, "is_symlink", lambda path: path == self.old_skill):
+            with self.assertRaisesRegex(RuntimeError, "unsupported link"):
+                audit.snapshot_tree(self.old_skill)
+
+    def test_snapshot_rejects_junction_before_descent(self):
+        junction = self.old_skill / "scripts"
+        original_iterdir = Path.iterdir
+
+        def guarded_iterdir(path):
+            self.assertNotEqual(path, junction)
+            return original_iterdir(path)
+
+        with mock.patch.object(Path, "is_junction", lambda path: path == junction, create=True), \
+             mock.patch.object(Path, "iterdir", guarded_iterdir):
+            with self.assertRaisesRegex(RuntimeError, "unsupported link"):
+                audit.snapshot_tree(self.old_skill)
+
+    def test_snapshot_refuses_sensitive_output_name(self):
+        output = self.base / "auth.json"
+        with self.assertRaisesRegex(RuntimeError, "sensitive-looking"):
+            audit.write_snapshot(self.old_skill, output)
+        self.assertFalse(output.exists())
 
     def test_verify_promotion_accepts_committed_exact_install_and_unchanged_old_skill(self):
         result = audit.verify_promotion(

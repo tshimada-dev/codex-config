@@ -1,6 +1,6 @@
 ---
 source: skills/codex-autonomous-debate/SKILL.md
-source_blob: fba35aca5d87928a94689a98a1814d72538ebb73
+source_blob: 981dd92c625dfe7075277862dbf3a56c2099165a
 canonical: false
 ---
 
@@ -12,12 +12,15 @@ canonical: false
 
 固定ラウンドで同じ主張を繰り返すのではなく、論点の状態を更新する対立的討論を行う。決定論的なcontrollerが手続きを所有し、親エージェントは討論者でも自動的な一票でもなく、共通証拠、Claim Ledger、手続きだけを監督する。
 
+通常の相談や比較には、単一エージェントでの分析を優先する。陣営同士の直接討論や各陣営が独立して提出した記録が必要な場合にこの方式を使う。開始前に、発言回数と所要時間が増え、参加者を増やしても判断の質が上がる保証はないと伝える。ユーザーがこの方式を指定した場合はその意向に従う。
+
 参加者を起動する前に [`debate-state-protocol.md`](../../../skills/codex-autonomous-debate/references/debate-state-protocol.md) と [`controller-protocol.md`](../../../skills/codex-autonomous-debate/references/controller-protocol.md) を読む。終了後にHTMLを生成する場合は [`group-chat-ui.md`](codex-autonomous-debate/references/group-chat-ui.md) も読む。
 
 ## 討論契約
 
 - 肯定、否定、または具体的政策で答えられる命題を1つ定める。
 - 参加者を起動する前に、命題を `FORECAST`、`CAUSAL`、`FACTUAL`、`POLICY` のいずれかに分類し、判定対象、期限、YES/NO条件、確定情報源、予測の場合は数値閾値を固定する。
+- 結論の選択肢と適用条件、立証責任、同点や証拠不足のときに適用する規則を固定し、全員に同じものを渡す。行動や必須条件が異なる選択肢には別の値を割り当て、初期化時に選択肢ごとに `--decision-option` を指定する。旧形式の保存データは従来どおり結論の文字列を完全一致で比較する。
 - 実在する論争から、実質的に異なる2〜4陣営を選ぶ。各陣営は、他陣営の否定だけでなく、自説の結論と立証責任を持つ。
 - 通常は3巡・6巡や固定の時間上限を置かない。結論に必要な論点が解消した時点でresolutionへ進む。緊急時だけ明示したemergency limitを適用する。
 - controllerの既定emergency safeguardは十分大きな `event_limit: 10000` と無効な `time_limit_seconds`。通常終了条件として使わず、暴走・停止時だけ最後の有効stateを凍結する。確定済みの形式的deadlockがなければ `INCOMPLETE` とし、合意や勝者を作らない。
@@ -63,7 +66,7 @@ controllerが `PHASE_SPEAKERS` と次のeligible actionを管理する。`OPENIN
 
 各陣営につき `fork_turns="none"` の `spawn_agent` を1つ使い、因果・測定・一般化が主要争点の場合だけ投票権のない方法論監査役を追加する。監査役は結論を勧告せず、Evidence→Claimの推論linkだけを監査する。全員へ固定した命題契約、同一Evidence CardsとLinks、陣営と役割、立証責任、Claim Ledger規則、phase形式を渡す。各phaseの開始メッセージには、そのphase用の正確なfenced response templateとcontrollerが返したeligible actionを転載する。
 
-参加者はreadiness送信後に初回turnを終了し、controllerが自分を `next_actor` として返した場合だけ実質発言を `<CAMP> <PHASE>` で始める。発言は親だけへ送り、peerやsuccessorを直接起動しない。親は原文を保存し、明示fieldだけを安定した `event_id` を持つstructured action envelopeへ写してcontrollerへ送る。accepted時だけ原文を全peerへ共有し、返された次actorだけを `followup_task` で起動する。
+参加者はreadiness送信後に初回turnを終了し、controllerが自分を `next_actor` として返した場合だけ実質発言を `<CAMP> <PHASE>` で始める。発言は親だけへ送り、peerやsuccessorを直接起動しない。親は原文を保存し、明示fieldだけを安定した `event_id` を持つstructured action envelopeへ写してcontrollerへ送る。受理された公開発言だけを原文のまま全員へ共有し、返された次actorだけを `followup_task` で起動する。
 
 controller stateはaccepted/rejected receiptごとに保存する。再開時はserialized stateを読み、そこにあるphase、ledger、confirmation、`next_actor`、`next_action`から続行する。transcript proseから手続き状態を再構成しない。
 
@@ -71,11 +74,13 @@ controller stateはaccepted/rejected receiptごとに保存する。再開時は
 
 controllerが `RESOLUTION_CANDIDATE` をeligibleにした後、`FORECAST`では全員の非公開 `FINAL` を収集し、返された `next_actor` だけへ候補を要求する。監査役は予測、候補提出、投票を行わない。各陣営は他候補を見る前に、固定したDecision Ruleへ結び付けた匿名候補を非公開で提出する。
 
+各陣営は議論中に譲歩、限定、撤回した主張を台帳に残す。最終判断では、担当した立場に不利でも必要条件を一つずつ点検し、事前に決めた規則を適用する。たとえば全条件の立証が必要で、未立証時は `NOT_ESTABLISHED` と決めていた場合、一つでも未測定ならこの値を選ぶ。逆の命題を証明したことにも、討論が決裂したことにもならない。規則を後付けしてはならない。
+
 ```text
 RESOLUTION_CANDIDATE
 OUTCOME: CONSENSUS | CONSENSUS_WITH_RESERVATIONS | WINNER | DEADLOCK
 WINNER: <CAMP | NONE>
-DECISION: <実際の結論・行動>
+DECISION: <事前に固定した選択肢を一つ、原文どおりに記入>
 AGREED_POINTS:
 - <Claim ID付き合意点>
 RESERVATIONS:
@@ -83,8 +88,10 @@ RESERVATIONS:
 CONFLICTS:
 - <非互換な異議>
 RATIONALE:
-- <理由>
+- <各必要条件の充足状況と同点・未立証時の規則をどう適用したか>
 ```
+
+選択肢を固定した場合、`decision` と合意を示す `operative_conclusion` は選択肢のいずれかと完全に一致させる。理由は `rationale` に空白以外の文字を含む文字列のリストで一つ以上記録する。親は理由から選択肢を推定せず、誤りがあれば提出者に訂正を求める。選択肢にない必須条件を理由欄に隠して合意を作ってはならない。結論を正確に表せなければ契約の不足を明記し、必須候補を取得できなかった場合の手順に従う。
 
 controllerは提出元をprivate stateだけへ記録し、候補には内容から導く中立IDを付ける。公開用 `artifact_metadata()` は提出元を `anonymous` に置換する。HTMLの新規resolution messageでは `resolution_stage` を必須運用し、匿名の `candidate` と `confirmation` では `camp` を省略して中立 `speaker` を使う。controllerはstructured fieldから全候補にある共通核、両立可能な留保、非互換な決定、source mapを決定論的に作る。新しい結論を発明、平均、選択、黙って書き換えてはならない。
 

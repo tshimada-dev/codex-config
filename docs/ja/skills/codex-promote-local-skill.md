@@ -1,6 +1,6 @@
 ---
 source: skills/codex-promote-local-skill/SKILL.md
-source_blob: e7a4979b926771879c308e9e9ce525f8c930f6c5
+source_blob: 4cadecad607c7fc23aef29dd9b91d6f0e0a33d44
 canonical: false
 ---
 
@@ -38,7 +38,7 @@ userの依頼を変更前に分類する。
 
 ## 1. Local sourceをsnapshotする
 
-repository、`CODEX_HOME`、source Skill、repository target、installed targetのabsolute pathを解決する。snapshotはsource Skill外かつtracked repository path外へ保存する。
+リポジトリ、`CODEX_HOME`、昇格元のSkill、リポジトリ内の移行先、インストール先には、リンク解決前の絶対パスを渡す。パスを解決する前と各ディレクトリに入る前に、シンボリックリンクやジャンクションがあれば停止する。スナップショットは昇格元のSkillとリポジトリの追跡対象の外に保存する。
 
 ```powershell
 python scripts/audit_skill_promotion.py snapshot `
@@ -46,7 +46,7 @@ python scripts/audit_skill_promotion.py snapshot `
   --output "$AuditSnapshot"
 ```
 
-snapshotはfile内容を公開せず、relative path、size、hash、sensitive-looking path名を記録する。sensitive-looking pathやunsupported linkがあれば停止する。promotionを通すために実在source fileを黙って除外しない。
+通常のファイルは相対パス、サイズ、ハッシュを記録する。機密情報を含む可能性があるファイルはパス名だけを記録し、開いたりハッシュを計算したりしない。機密情報の疑いがあるパスや未対応のリンクがあれば停止する。昇格のために移行元のファイルを黙って除外しない。
 
 ## 2. 管理価値を判定する
 

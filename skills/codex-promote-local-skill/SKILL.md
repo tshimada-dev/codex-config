@@ -33,7 +33,7 @@ Do not infer permanent deletion authority from an assessment request.
 
 ## 1. Snapshot the local source
 
-Resolve absolute paths for the repository, `CODEX_HOME`, source Skill, proposed repository Skill, and installed target. Store the snapshot outside the source Skill and outside tracked repository paths.
+Pass the original absolute paths for the repository, `CODEX_HOME`, source Skill, proposed repository Skill, and installed target. Reject symbolic links and junctions in path components before resolving them or descending into directories. Store the snapshot outside the source Skill and outside tracked repository paths.
 
 ```powershell
 python scripts/audit_skill_promotion.py snapshot `
@@ -41,7 +41,7 @@ python scripts/audit_skill_promotion.py snapshot `
   --output "$AuditSnapshot"
 ```
 
-The snapshot records relative paths, sizes, hashes, and sensitive-looking path names without exposing file contents. Stop if it reports sensitive-looking paths or unsupported links. Do not silently exclude a real source file merely to make promotion pass.
+The snapshot records relative paths, sizes, and hashes for ordinary files. Record sensitive-looking paths by name only. Never open or hash them. Stop if the audit reports sensitive-looking paths or unsupported links. Do not silently exclude a real source file merely to make promotion pass.
 
 ## 2. Decide management value
 

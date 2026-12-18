@@ -1,84 +1,46 @@
 ---
 source: skills/codex-claude-code-reviewer/SKILL.md
-source_commit: 1b6919b924b6a9dd5b2a6e1721a31421f97a9094
+source_blob: 905dbdf8679edc3276e28e09fa3fc4e4f7d098a2
 canonical: false
 ---
 
 # codex-claude-code-reviewer 日本語参考訳
 
-この文書は `skills/codex-claude-code-reviewer/SKILL.md` の日本語参考訳です。Codex が実行時に読む canonical な定義は英語版です。
+Codex の作業を Claude Code に読み取り専用でレビューしてもらい、指摘の妥当性を Codex が検証します。正本は `skills/codex-claude-code-reviewer/SKILL.md` です。
 
-## 目的
+## 利用条件
 
-Codex の作業を Claude Code に read-only の外部レビューとして見てもらい、その findings を Codex が検証してから採用・修正する。
+- ユーザーが Claude によるレビューを明示的に依頼したか、対象を Claude に送ることを承認した場合に限ります。「レビューして」「別の意見がほしい」という依頼だけでは外部に送りません。
+- `claude -p` は外部に情報を送り、利用料が発生することがあります。実行前にネイティブ版の `claude` が利用できることを確認します。
+- 秘密情報、認証情報、顧客の機密データは送信しません。本番への反映、リモート環境の変更、秘密情報の取り扱い、破壊的な操作にも使いません。
 
-## 前提条件
+## 手順
 
-- user が Claude / Claude Code review を明示的に依頼した、または外部 model review を承認した場合だけ使う。
-- review を試みる前に `claude` が利用可能か確認する。
-- `claude -p` は repository context を Codex の外へ送る可能性があり、Claude Code の usage cost が発生し得る external call として扱う。
-- secrets、`.env` files、private keys、cookies、tokens、credential-like diffs、sensitive customer data は渡さない。
-- production deployment、remote mutation、secret handling、destructive operations には使わない。
+1. `git status --short --branch` を手元で確認します。各ファイルのステージ済み・未ステージの差分を前後の行も含めて読み、送信するファイルだけを選びます。同じファイルに無関係な変更が混在していれば、そのファイルは手元で確認します。
+2. ヘルパーが扱うのは追跡中のファイルの変更です。未追跡ファイルは手元で確認し、レビューに含めるためだけにステージしません。計画、ブランチ、PR のレビューでは対象範囲を別途確認します。差分が大きければ機能ごとに分けます。
+3. `-Run` を付けずにプレビューを作り、全文を確認します。実行のたびに差分を取得するため、変更が入ったらプレビューを再確認します。
+4. 送信の承認がある場合のみ、同じ指定に `-Run` を付けます。Claude には不具合、回帰、セキュリティやプライバシー上の問題、データ損失、テスト不足を優先して、重大な指摘からファイル名とともに報告するよう求めます。
+5. Codex が各指摘をリポジトリと照合し、確認できた問題を修正して既定の検証を実行します。無関係な変更を保ち、採用した指摘と見送った指摘、検証結果、残るリスクを報告します。
 
-## Workflow
+## ヘルパーの使い方
 
-1. まず Codex 自身で worktree を確認する。
-   - `git status --short --branch` を実行する。
-   - changed files と unrelated user-owned changes を特定する。
-   - 送信対象を理解できる程度に relevant diff を確認する。
-
-2. review scope を選ぶ。
-   - implementation review では staged / unstaged diffs を送る。
-   - planning review では code diff ではなく plan や task description を送る。
-   - large diffs は subsystem ごとに分割して focused reviews を実行する。
-   - untracked file contents は helper には含まれない。安全な files を意図的に stage するか、手元で review する。
-
-3. helper script を優先する。
-   - external review が意図された状態でだけ、`scripts/invoke-claude-review.ps1` に `-Run` を付ける。
-   - `-Scope` で behavior、regressions、tests、security/privacy、subsystem などに focus する。
-   - `-Run` を省略すると、Claude を呼ばずに prompt preview を作る。
-
-4. Claude の output を triage する。
-   - 各 claimed issue を repository に照らして検証する。
-   - speculative、style-only、preference-only comments は、user request に関係しない限り無視する。
-   - confirmed issues は Codex が修正し、unrelated user changes は保持する。
-   - fix 後は repository の real verification commands を実行する。
-   - accepted findings、rejected findings、checks run、residual risk を報告する。
-
-## Helper Script
-
-review 対象 repository から:
+PowerShell 7.3 以降（`pwsh`）で対象リポジトリから実行します。
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$HOME\.codex\skills\codex-claude-code-reviewer\scripts\invoke-claude-review.ps1" -RepoPath "C:\path\to\repo" -Scope "focus on regression risk" -Run
+$helper = "$HOME/.codex/skills/codex-claude-code-reviewer/scripts/invoke-claude-review.ps1"
+$files = @('src/parser.ts', 'tests/parser.test.ts')
+& $helper -ReviewPath $files -Scope '回帰の可能性を確認'
+# プレビューを確認し、外部レビューの承認がある場合のみ実行
+& $helper -ReviewPath $files -Scope '回帰の可能性を確認' -Run
 ```
 
-Useful options:
+- `-ReviewPath` は必須です。リポジトリのルートからの相対パスを `/` 区切りで指定します。ディレクトリやワイルドカードは使えません。指定外のファイル名、Git の状態一覧、未追跡ファイル名はプロンプトに含めません。
+- `-Scope` はレビューの観点、`-ExtraPrompt` は補足です。どちらも外部に送る文章で、差分の範囲は変わりません。
+- `-RepoPath` で対象リポジトリを指定できます。`-OutFile` の相対パスはリポジトリのルートを基準にします。CLI が失敗した場合は結果を書き込みません。
+- プレビューは Claude を起動せず、プロンプトを一時ファイルに保存します。`-Run` ではメモリから送信し、`-KeepPrompt` も指定した場合だけ控えを保存します。
+- `-MaxBudgetUsd` で予算上限（既定 2 米ドル）、`-MaxPromptChars` で送信文字数の上限（既定 20 万文字）を設定できます。
 
-- `-Scope "focus on API behavior and missing tests"` で review focus を追加する。
-- `-ExtraPrompt "The target branch is main"` で安全な context を追加する。
-- `-OutFile review.txt` で Claude の response を local file に書く。
-- `-KeepPrompt` で `-Run` 後も temporary prompt file を残す。デフォルトでは external review 完了後に helper が削除する。
-- `-MaxBudgetUsd 1.00` で Claude Code budget cap を変更する。
-- `-MaxPromptChars 200000` で prompt-size refusal threshold を変更する。
-- `-Run` を省略すると、Claude を呼ばずに generated prompt path と command preview を表示する。
+## 安全上の注意
 
-## レビュープロンプトの形
-
-Claude には findings-first の review output を依頼する。
-
-```text
-同梱した Codex の作業内容を、senior code reviewer としてレビューしてください。
-ファイルは変更しないでください。提供された context だけに基づいて回答してください。
-correctness bugs、regressions、security/privacy issues、data loss、missing tests を優先してください。
-findings を最初に返し、severity の高い順に並べ、可能な場合は file/path references を付けてください。
-material issues が無い場合はその旨を明確に述べ、残る risk を簡潔に補足してください。
-```
-
-## Guardrails
-
-- Claude に tools 実行や file edit をさせない。context は prompt で渡し、review-only output を求める。
-- final judgment を outsource しない。verification と implementation の責任は Codex が持つ。
-- Claude の advice を理由に unrelated user changes を overwrite / stage しない。
-- helper が sensitive-looking path や diff を理由に refuse した場合は、diff を narrow するか、外部共有前に user に確認する。
-- Claude Code が利用できない場合は、その旨を伝えて通常の Codex review に fallback する。
+- ヘルパーは一時ディレクトリで Claude を起動し、組み込みツール、MCP ツール、フック、スキル、セッション保存を無効にします。実行できない場合は制限を緩めず、理由を報告して Codex が手元でレビューします。
+- `.env*`、`.ssh/`、認証情報や鍵を含む可能性があるパスは拒否します。プロンプト全体も検査しますが、自動判定には限界があります。送信前に機密情報や顧客データが含まれていないか確認します。拒否されたら対象を絞るか、手元でレビューします。

@@ -9,10 +9,12 @@ Create one controller JSON state file outside the user's source repository. The 
 Initialize it from a participants JSON array:
 
 ```text
-python <skill-dir>/scripts/debate_controller.py init --state <state.json> --debate-id <stable-id> --participants <participants.json>
+python <skill-dir>/scripts/debate_controller.py init --state <state.json> --debate-id <stable-id> --participants <participants.json> --decision-option ESTABLISHED --decision-option NOT_ESTABLISHED
 ```
 
 Participants contain `id` and `role`, where role is `advocate` or `auditor`. The controller accepts two to four advocates and at most one auditor. It canonicalizes `OPENING` and `RESPONSE` as advocates followed by the auditor; the other substantive phases contain advocates only.
+
+Replace the example options with the frozen choices. Supply at least two distinct values via repeated `--decision-option` or the Python `decision_options` list. The state persists these values for replay. Legacy runs without options retain their original exact-text comparison. Never retrofit options onto a saved debate.
 
 The default `event_limit` is 10000 and `time_limit_seconds` is disabled. Override them only when the task needs a different emergency safety envelope. They are not ordinary debate targets.
 
@@ -64,6 +66,8 @@ The controller rejects premature confirmation, wrong targets, and a second corre
 When a new Evidence Link is committed in `CRUCIAL_DISPUTE` and an auditor exists, the controller completes the current advocate cycle, returns `phase` and `next_action` as `METHODOLOGY_AUDIT`, and names only that auditor as `next_actor`. Submit the auditor's structured assessment with action type `METHODOLOGY_AUDIT`; the controller then performs the already-determined transition to the next crucial cycle or resolution. Participants cannot insert, skip, or reorder this audit.
 
 At `RESOLUTION_CANDIDATE`, submit the documented candidate fields with action type `RESOLUTION_CANDIDATE`. Candidate outcome must be `CONSENSUS`, `CONSENSUS_WITH_RESERVATIONS`, `WINNER`, or `DEADLOCK`; a winner must name an advocate. At `COMMON_CORE_CONFIRMATION`, submit `COMMON_CORE_CONFIRM` with one documented common-core or winner response. The controller validates response kind against the candidates and emits a terminal status only after every required advocate response is committed.
+
+With frozen options, `decision` and any agreed `operative_conclusion` must exactly match a configured value. Each candidate supplies `rationale` as a nonempty list of nonblank strings. For example, `{"outcome":"CONSENSUS","decision":"NOT_ESTABLISHED","rationale":["C2 lacks the required follow-up. The unmet burden triggers the default."]}`. Only the advocate may correct an unknown choice. Never infer one from prose, normalize labels, or disclose the submitter. Matching choices still require common-core confirmation.
 
 When the first confirmation round identifies a transcription, scope, or source-map error, the controller returns `next_actor: __parent__` and `next_action: COMMON_CORE_CORRECTION`. Submit exactly the rejected common `atom_ids` and `reclassify_as: reservations | conflicts`. The controller only moves those source-mapped atoms; it cannot change their text or provenance or substitute an unrelated atom. Invalid or no-op corrections do not consume the sole retry, and every advocate must reconfirm the corrected mapping.
 

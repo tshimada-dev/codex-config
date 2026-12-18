@@ -256,6 +256,80 @@ class DebateControllerTests(unittest.TestCase):
         self.assertTrue(controller.submit(action("cc2", "oppose", controller.phase, "COMMON_CORE_CONFIRM", {"response": "ACCEPT_COMMON_CORE"}))["accepted"])
         self.assertEqual("FINAL_CONSENSUS", controller.terminal_status)
 
+    def test_frozen_decisions_compare_choices_without_inferring_from_rationale(self):
+        for second_choice, reasons, expected in (
+            ("NOT_ESTABLISHED", ["Retention was not measured.", "One required condition is unproven."], "FINAL_CONSENSUS"),
+            ("ESTABLISHED", ["Same discussion.", "Same discussion."], "TRUE_DEADLOCK"),
+        ):
+            with self.subTest(second_choice=second_choice):
+                options = ["ESTABLISHED", "NOT_ESTABLISHED"]
+                controller = self.make(decision_options=options)
+                self.through_update(controller, request=True)
+                self.confirm_steelmans(controller)
+                for actor, decision, reason in zip(controller.advocates, ["NOT_ESTABLISHED", second_choice], reasons):
+                    candidate = {"outcome": "CONSENSUS", "decision": decision, "rationale": [reason]}
+                    result = controller.submit(action("c-" + actor, actor, controller.phase, "RESOLUTION_CANDIDATE", candidate))
+                    self.assertTrue(result["accepted"])
+                    controller = DebateController.from_json(controller.to_json())
+                self.assertEqual(options, controller.decision_options)
+                self.assertCountEqual(reasons, [c["rationale"][0] for c in controller.resolution_candidates])
+                for actor in controller.advocates:
+                    self.assertIsNone(controller.terminal_status)
+                    result = controller.submit(action("cc-" + actor, actor, controller.phase, "COMMON_CORE_CONFIRM", {"response": "ACCEPT_COMMON_CORE"}))
+                    self.assertTrue(result["accepted"])
+                self.assertEqual(expected, controller.terminal_status)
+                for event in controller.artifact_metadata()["events"]:
+                    if event["action_type"] == "RESOLUTION_CANDIDATE":
+                        self.assertEqual("anonymous", event["participant"])
+
+    def test_frozen_decisions_reject_unknown_choices_and_missing_reasons(self):
+        for options in ([], ["A"], ["A", "A"], ["A", " "], ["A", 1], "AB"):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                self.make(decision_options=options)
+        controller = self.make(decision_options=["QUEUE", "DUAL_WRITE"])
+        self.through_update(controller, request=True)
+        self.confirm_steelmans(controller)
+        for i, (choice, reasons, error) in enumerate((
+            ("QUEUE with safeguards", ["C1"], "unknown_decision"),
+            ("QUEUE", [], "invalid_rationale"),
+            ("QUEUE", [" "], "invalid_rationale"),
+        )):
+            candidate = {"outcome": "CONSENSUS", "decision": choice, "rationale": reasons}
+            result = controller.submit(action(f"bad-{i}", "affirm", controller.phase, "RESOLUTION_CANDIDATE", candidate))
+            self.assertEqual(error, result["reason"])
+            self.assertEqual("affirm", controller.next_actor)
+        self.assertEqual([], DebateController.from_json(controller.to_json()).resolution_candidates)
+
+    def test_frozen_choice_with_different_reasons_preserves_reservations(self):
+        controller = self.make(decision_options=["QUEUE_AFTER_REHEARSAL", "ACTIVE_ACTIVE"])
+        self.through_update(controller)
+        self.confirm_steelmans(controller)
+        invalid = self.turn(controller, "bad", "affirm", {
+            "conclusion_agreed": True, "operative_conclusion": "QUEUE",
+        })
+        self.assertEqual("unknown_decision", invalid["reason"])
+        for actor in controller.advocates:
+            signal = {"conclusion_agreed": True, "operative_conclusion": "QUEUE_AFTER_REHEARSAL"}
+            self.assertTrue(self.turn(controller, "d-" + actor, actor, signal)["accepted"])
+        self.assertEqual("RESOLUTION_CANDIDATE", controller.phase)
+        for actor, reason in zip(controller.advocates, ["Retain one writer.", "Queue receipts before processing."]):
+            candidate = {
+                "outcome": "CONSENSUS_WITH_RESERVATIONS",
+                "decision": "QUEUE_AFTER_REHEARSAL",
+                "rationale": [reason],
+                "reservations": ["C1"],
+            }
+            result = controller.submit(action("c-" + actor, actor, controller.phase, "RESOLUTION_CANDIDATE", candidate))
+            self.assertTrue(result["accepted"])
+        self.assertEqual("QUEUE_AFTER_REHEARSAL", controller.resolution["common_decision"])
+        self.assertEqual(["R1", "R2"], controller.resolution["common_atoms"][0]["candidate_ids"])
+        reservation = controller.resolution["reservations"][0]["id"]
+        for actor in controller.advocates:
+            payload = {"response": "ACCEPT_WITH_RESERVATION: " + reservation}
+            result = controller.submit(action("cc-" + actor, actor, controller.phase, "COMMON_CORE_CONFIRM", payload))
+            self.assertTrue(result["accepted"])
+        self.assertEqual("CONSENSUS_WITH_RESERVATIONS", controller.terminal_status)
+
     def test_claim_status_and_evidence_link_events(self):
         controller = self.make()
         self.turn(controller, "o1", "affirm", {"ledger_actions": [{"op": "ADD", "text": "A", "type": "inference", "falsifier": "x"}], "evidence_links": [{"evidence_id": "E1", "claim_id": "C1", "supports": "s"}]})
@@ -761,11 +835,16 @@ class DebateControllerTests(unittest.TestCase):
         ]
         with mock.patch("debate_controller._write_state") as write_state, mock.patch("builtins.print"):
             with mock.patch.object(Path, "read_text", return_value=json.dumps(participants)):
-                self.assertEqual(0, main(["init", "--state", str(state_path), "--debate-id", "d-50", "--participants", str(participants_path)]))
+                self.assertEqual(0, main([
+                    "init", "--state", str(state_path), "--debate-id", "d-50",
+                    "--participants", str(participants_path),
+                    "--decision-option", "YES", "--decision-option", "NO",
+                ]))
             initial_state = write_state.call_args.args[1].to_json()
             with mock.patch.object(Path, "read_text", side_effect=[initial_state, json.dumps(action("o1", "affirm", "OPENING"))]):
                 self.assertEqual(0, main(["submit", "--state", str(state_path), "--action", str(action_path)]))
         restored = write_state.call_args.args[1]
+        self.assertEqual(["YES", "NO"], restored.decision_options)
         self.assertEqual(1, restored.accepted_sequence)
         self.assertEqual("oppose", restored.next_actor)
 

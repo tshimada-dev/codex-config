@@ -1,6 +1,6 @@
 ---
 source: skills/codex-secure-ssh-doas-ops/SKILL.md
-source_blob: df068532dc05a2ae9d19869c419a7bd5f77830b9
+source_blob: 1b10a99391fccfb3d1073af410793f53f18ba53c
 canonical: false
 ---
 
@@ -98,8 +98,9 @@ script は以下を満たすこと。
 #!/bin/sh
 set -eu
 
-SUCCESS_MARKER=/tmp/example-deploy-success
-rm -f "$SUCCESS_MARKER"
+umask 077
+SUCCESS_MARKER='<verified-private-run-dir>/success'
+[ ! -e "$SUCCESS_MARKER" ] && [ ! -L "$SUCCESS_MARKER" ] || exit 1
 
 [ "$(hostname)" = "<expected-hostname>" ]
 [ -f "<required-file>" ]
@@ -124,10 +125,10 @@ ssh -tt -i "<private-key-path>" `
   -o BatchMode=yes `
   -o ConnectTimeout=7 `
   -o StrictHostKeyChecking=yes `
-  <user>@<host> "doas sh /tmp/<one-shot-script>.sh"
+  <user>@<host> "doas sh <verified-private-run-dir>/install.sh"
 ```
 
-multi-user target では、例の `/tmp` path を検証済み private staging path に置き換える。hash mismatch、unexpected owner、permissive mode は stop condition とする。
+試行ごとに専用の新しいディレクトリを用意し、3つの例のプレースホルダーを同じ検証済みの絶対パスに置き換える。シェルで安全な文字を使い、所有者・権限 0700・スクリプトのハッシュ・完了ファイルが未作成であることを確認する。不一致やリンクがあれば停止する。完了ファイルは独立検証を開始する目印とする。
 
 terminal を開く前に、user へ以下を伝える。
 
@@ -146,7 +147,7 @@ interactive terminal を credential のために scrape せず、process exit �
 ssh -i "<private-key-path>" `
   -o BatchMode=yes `
   -o StrictHostKeyChecking=yes `
-  <user>@<host> "test -f /tmp/<success-marker>"
+  <user>@<host> "test -f <verified-private-run-dir>/success"
 ```
 
 待機中は以下に従う。
@@ -174,7 +175,7 @@ password を再利用または cache せず、2回目の prompt を避けるた�
 ## 7. きれいに終了する
 
 - operation 専用に作成した local temporary script を削除する。
-- 安全で承認済みなら、remote unprivileged temporary files を削除する。root-owned `/tmp` marker は、削除のためだけに不要な elevation が必要なら reboot まで残してよい。
+- 安全で承認済みなら、remote unprivileged temporary files を削除する。専用ディレクトリ内の root 所有の完了ファイル は、削除のためだけに不要な elevation が必要なら reboot まで残してよい。
 - output が review に有用なら user の visible terminal は開いたままにし、確認後に閉じてよいと伝える。
 - 何を変更したか、何を verify したか、どの safety gate が無効のままか、残存 issue を報告する。
 - readiness を正直に分類する。install 成功後の verification で external HTTP、DNS、network、application failure が見つかった場合、その問題は消えたことにしない。

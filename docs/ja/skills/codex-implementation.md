@@ -1,6 +1,6 @@
 ---
 source: skills/codex-implementation/SKILL.md
-source_blob: 30aac9cf083956cd4bcfd6bb1e36c19d06411414
+source_blob: 4bc896780d70c0bbca68352c8c112ea3bb227197
 canonical: false
 ---
 
@@ -15,6 +15,8 @@ canonical: false
 ## 共通開発契約
 
 `rules/development-workflow.md` に従い、編集前に期待結果、non-goals/constraints、acceptance criteria、evidence、未解決の authority conflict を確認する。
+
+小さく明確な変更は、期待結果と確認方法を1行にまとめて進める。把握済みの指示や有効な証拠を再利用し、要件が曖昧な場合や共通仕様・高リスクの変更では計画と検証を広げる。作業ノートの判断を確認し、既存の型・関数・慣習を優先する。最後に不要な差分やデバッグ出力の混入を確認する。
 
 ## Composition
 

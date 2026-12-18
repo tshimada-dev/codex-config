@@ -20,7 +20,7 @@ This skill owns reproduction, falsifiable hypotheses, root cause analysis, probe
 
 ## Subagent Debugging
 
-When subagents are available, prefer delegating parallel debug probes if they test distinct hypotheses or gather independent evidence:
+When authorized, delegate only if distinct hypotheses or independent evidence justify parallel probes. Keep a quick reproduction local.
 
 - Good: one explorer traces logs, one builds a minimal repro, one inspects recent diffs or dependency changes.
 - Bad: several agents editing the same suspected files or applying competing fixes.

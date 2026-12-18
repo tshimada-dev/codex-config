@@ -31,6 +31,8 @@ TARGET_EVENT: <observable event, causal contrast, fact, or policy outcome>
 HORIZON: <date or NOT_APPLICABLE with reason>
 YES_CONDITION: <exact rule selecting YES or the proposed action>
 NO_CONDITION: <exact rule selecting NO or the alternative action>
+DECISION_OPTIONS: <exact values and the operative scope of each choice>
+TIE_OR_DEFAULT: <rule for ties or unmet burdens, or NONE>
 RESOLUTION_SOURCE: <source or observation that can settle the target>
 THRESHOLD: <probability for FORECAST, otherwise NOT_APPLICABLE>
 ```
@@ -261,9 +263,13 @@ After two consecutive low-information cycles, the controller asks each voting ad
 
 Every voting advocate privately submits the structured `RESOLUTION_CANDIDATE` action declared eligible by the controller. The auditor does not submit or vote.
 
+Each advocate checks every necessary condition against the ledger and states which burden was met or remains unmet. Apply the frozen tie or default rule explicitly. For example, if YES requires all three conditions and the contract assigns missing evidence to `NOT_ESTABLISHED`, one unmeasured condition selects that option. It does not prove the opposite or justify `DEADLOCK`. If no default applies, do not invent one.
+
+Copy the selected option verbatim into `DECISION`. Keep reasoning in `RATIONALE` and compatible caveats in `RESERVATIONS`. Give materially different actions or binding conditions distinct values in the original contract. Never hide a conflicting condition in explanatory prose or force a choice that misstates a position. If a candidate cannot express its decision faithfully, report the contract gap and follow the required-participation failure path.
+
 The controller records and validates **non-voting synthesis** input. This is a traceable comparison, not a new argument:
 
-1. Split each candidate field into atomic propositions without changing meaning.
+1. Map each submitted decision, winner, agreed point, reservation, and conflict verbatim. Explanatory rationale stays with its anonymous candidate and is never an agreement signal.
 2. Build a source map from every atom to candidate IDs and Claim Ledger IDs.
 3. Mark atoms present in every candidate as the proposed common core.
 4. Keep compatible but non-universal atoms as reservations.

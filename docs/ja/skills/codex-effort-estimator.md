@@ -35,7 +35,7 @@ three-point data があれば必ず range synthesis を行います。`WBS-deriv
 
 ## Delegation
 
-delegation は独立した viewpoint に役立つ場合にだけ、estimate の規模に比例して使います。quick estimate は parent だけで完了して構いません。独立 pass を委譲する場合は [delegation-input-design.md](codex-effort-estimator/references/delegation-input-design.md) に従い、raw source または mechanical fact だけを渡し、parent conclusion や他 method total は渡しません。dependent adjustment/review pass には宣言された input artifact を渡せます。
+delegation は独立した viewpoint に役立つ場合にだけ、estimate の規模に比例して使います。quick estimate は parent だけで完了して構いません。独立 pass を委譲する場合は [delegation-input-design.md](../../../skills/codex-effort-estimator/references/delegation-input-design.md) に従い、raw source または mechanical fact だけを渡し、parent conclusion や他 method total は渡しません。dependent adjustment/review pass には宣言された input artifact を渡せます。
 
 ## Synthesis と delivery
 

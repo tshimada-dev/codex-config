@@ -1,6 +1,6 @@
 ---
 source: rules/long-running-workflow.md
-source_blob: 6c697bd4890936fd39e9380cd34660cc2b768300
+source_blob: 2a27407c788c954226000d68500473ac8ebf7a99
 canonical: false
 ---
 
@@ -10,75 +10,28 @@ canonical: false
 
 30分以上かかりそうな作業、複数 repo や複数サブシステムをまたぐ作業、CI failure の修正、中断や再開が必要になりそうな作業で使う。
 
-## 原則
+## 作業ノート
 
-- 期待結果、証拠、phase ownership、final readiness、repository trust は `$HOME\.codex\rules\development-workflow.md` に従う。
-- ゴール、現在の状態、次の手順、検証状況を書き残す。
-- 調査、実装、検証の責任と記録を分ける。この分離は、実装中の focused red/green feedback を禁止するものではない。
-- subagents が使える場合は、context-heavy research、広い planning、独立した implementation slice、review、verification で優先して使う。
-- 親セッションは意思決定、統合、conflict resolution、最終検証、user report に集中させる。
-- 小さく review しやすい変更と、リポジトリローカルの慣習を優先する。
-- ユーザーの変更を保持する。明示依頼なしに uncommitted work を破棄しない。
-- 破壊的なローカル操作、リモート変更、公開、デプロイ、本番データ変更、migration、secret handling は明示承認が必要。既存承認の target/effect 範囲内なら引き継ぎ、範囲外の action 前に確認する。exact command の承認はその command のみに限定される。
+共通の開発ルールに従い、1作業につき1件を維持する。リポジトリ固有の規約がなければ、`CODEX_HOME`（既定は `~/.codex`）配下の `runs/<repo-name>/YYYYMMDD-HHMM-<short-task>.md` にローカル時刻で作成する。編集前に既存ノートの有無を確認し、同じ作業なら再開する。新規時は同じ設定ディレクトリの `templates/agent-run.md` を使い、名前の衝突を避ける。上記に該当しない短い単発作業は記録不要。
 
-## Run Note
+- 再開や再発時は対象プロジェクトのファイル名を作業名・課題番号・日付で絞り、関連する記録の現状、引き継ぎ、検証欄を読む。リポジトリと最新の事実を再確認する。過去の記録自体に操作を許可する効力はない。
+- 必須の8見出しは各1行でもよい。複雑・高リスクの作業では `Expected Outcome and Evidence` に `ID | Acceptance criterion | Evidence | Status` の表を置く。調査、計画、判断、変更の詳細は後で必要な場合に追加する。再開時に過去の記録を消さない。
+- `## Skills Used` は実際に適用したスキルごとに1行。`plugin:skill` を含む正式名、目的、観察した効果、具体的な証拠を残す。確認しただけのものは含めず、該当なしは `| None | — | — | — |` とする。
+- 範囲、段階、前提、判断、証拠が変わった時点、重要な編集・検証後、中断・引き継ぎ前に更新する。関連する確認はまとめ、対象版や差分、結果、限界、成果物の場所を示す。生ログ、会話、秘密情報、不要な識別子は残さない。
+- 比較や費用が重要な作業では、必要に応じて `## Measurements` に作業分類・難易度、実際のモデル・推論強度、委譲数、計測範囲と秒数、入力・キャッシュ・出力トークン、手戻りを記載する。出典、親と子の集計範囲を明記し、不明値は `unknown` とする。ノートの更新時刻から所要時間を推定せず、読み込みだけを適用実績に含めない。
 
-- 長時間タスクごとに active run note は1つだけ使う。
-- リポジトリに run note の慣習がある場合はそれを優先する。ない場合は `$HOME\.codex\runs\<repo-name>\` に作る。
-- 新しい run note はローカル時刻と短い lowercase slug を使い、`YYYYMMDD-HHMM-<short-task>.md` という名前にする。例: `20260601-1430-fix-ci-login.md`。
-- `$HOME\.codex\templates\agent-run.md` を初期構造としてコピーする。
-- phase boundary、前提や scope の変更、意味のある実装 slice の後、検証 command の後、pause 前、handoff 前に note を更新する。
-- 記録は短く、意思決定中心にする。大きな log や diff は貼らず、file や command をリンクまたは名前で示す。
-- 作業に実質的な影響を与えた各 Skill を `## Skills Used` に記録し、purpose、observable effect、evidence を対応付ける。確認しただけの Skill は記録しない。再利用可能な Skill を使っていない場合は `None` row を明記する。
-- 安全な再開に必要な運用識別子だけを残す。IP、instance identifier、public key、credential、raw configuration のコピーより、stable alias や安全な system of record への参照を優先する。
+## 記録の整合性
 
-## Run note の整合性
+完了判定・中断・引き継ぎ前に更新時刻を直し、Phase を1つ選んで仮の文言を取り除く。`## Verification` に次のいずれかを1行だけ記載する。
 
-readiness 判定、pause、handoff の前に次を確認する。
+- `- Readiness: not-ready` は必須の証拠が不足、失敗、または重大な未解決事項がある場合。
+- `- Readiness: conditionally-ready` は必須の確認が済み、任意の確認や受容済みのリスクが残る場合。`Residual risk or skipped optional evidence` に詳細と解消方法または担当者を記載する。
+- `- Readiness: ready` は開発ルールを満たし、必須の未完了事項がない場合。
 
-- Phase の選択肢一覧を、`development-workflow.md` にある現在の phase 1つへ置き換える。
-- 未解決 placeholder と、`\n\n` のような literal escaped paragraph break を除去する。
-- acceptance criterion の status と verification field を readiness に整合させる。`ready` では、必須証拠に `pending`、`partial`、`blocked`、failure を残さない。
-- `conditionally-ready` では、具体的な residual risk または skip した optional evidence と、それを解消できる action/owner を記録する。
-- `Current State`、`Handoff`、`Next Step` を更新し、完了済み作業を指す古い手順を削除する。
-- current repository が run-note validator を提供する場合は active note に実行し、結果を記録する。
+途中の失敗と最終結果を区別する。信頼済みのリポジトリに検査ツールがあれば実行して結果を残す。書式検査とは別に情報の鮮度を確認する。
 
-## Handoff と再開 context
+## 引き継ぎと再開
 
-- user が durable context を求めた場合、または repository に慣習がある場合を除き、独立した handoff file は作らない。
-- active run note がある場合は、別の source of truth を作らず、簡潔な `## Handoff` section を更新する。
-- goal、current status、important decisions、changed files、verification outcomes、blockers、next concrete step、verification に影響する tool gap だけを残す。
-- transcript、duplicate specification、artifact ではない raw log、secret、不要な operational identifier、next action のない speculation は除外する。
-- 完了した temporary simulation は、artifact 保持を user が求めない限り final response で十分とする。
+`Current State` は最新の結果と成果物、`Handoff` は判断・障害・制約、`Next Step` は担当者と次の行動、待機条件、または完了を示す。引き継ぎ前に3欄を最新の結果と照合し、古い記述を置き換える。依頼や規約がある場合を除き、引き継ぎ用の別ファイルは作らない。
 
-## 調査
-
-- 依頼を一文で言い直す。
-- 対象リポジトリ、現在ディレクトリ、関連 docs、source/test の候補を確認する。
-- 編集前に repository instructions を読む。
-- `rg` や `rg --files` など高速な検索で関連ファイルを探す。
-- 発見事項と未解決の前提を active run note に記録する。
-- active run note がまだない場合は、コード変更前に作る。
-
-## 実装
-
-- 調査メモに基づいて変更する。
-- 期待結果、acceptance evidence、適用した focused feedback または記録済みの代替証拠に基づいて変更する。
-- 変更範囲は狭く保ち、既存 style に合わせる。
-- 新しい発見で計画が変わった場合は run note を更新する。
-- 必要でない限り broad refactor は避ける。
-
-## 検証
-
-- 統合結果を期待結果と acceptance evidence に対して独立に検証し、readiness を判定する。
-- 実行前に、リポジトリの実際の check command を確認する。
-- まず最小限の有用な check を実行し、共有挙動に触れた場合は広げる。
-- command、結果、skip した check を active run note に記録する。
-- 無関係に見える failure は隠さず、証拠を残して報告する。
-
-## 再開チェックリスト
-
-- active run note を読む。
-- 現在の git status と最近の変更を確認する。
-- note に書かれたファイルを、編集前に再度開く。
-- 記録された次の手順から続ける。repo 状態が変わっている場合のみ調整する。
+再開時は最新の指示、作業ツリー、関連ファイル、実行中の処理やCI結果を確認する。既存変更を保護し、承認された対象・効果・コマンドの範囲を守る。中断指示を尊重し、古いノートだけで再実行しない。委譲は許可され効果が見込める独立作業に限り、親が統合・最終検証・報告を担当する。

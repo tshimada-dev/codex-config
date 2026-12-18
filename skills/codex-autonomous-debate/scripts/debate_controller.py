@@ -84,12 +84,16 @@ class DebateController:
     resume boundary, so no transcript interpretation is required.
     """
 
+    # Leave legacy state files without this field on round trip.
+    decision_options: Optional[List[str]] = None
+
     def __init__(
         self,
         debate_id: str,
         participants: Iterable[Dict[str, Any]],
         *,
         emergency_safety: Optional[Dict[str, Any]] = None,
+        decision_options: Optional[List[str]] = None,
         now: Optional[Callable[[], str]] = None,
     ) -> None:
         participants = [copy.deepcopy(p) for p in participants]
@@ -108,6 +112,15 @@ class DebateController:
             raise ValueError("two to four advocates are required")
         if len(auditors) > 1:
             raise ValueError("at most one auditor is allowed")
+        if decision_options is not None:
+            if (
+                not isinstance(decision_options, list)
+                or len(decision_options) < 2
+                or any(not isinstance(v, str) or not v or v != v.strip() for v in decision_options)
+                or len(set(decision_options)) != len(decision_options)
+            ):
+                raise ValueError("decision_options must contain at least two distinct non-empty values")
+            self.decision_options = decision_options.copy()
         self._now = now or _utc_now
         self.schema_version = SCHEMA_VERSION
         self.debate_id = debate_id
@@ -303,6 +316,8 @@ class DebateController:
             self._unanimous_checkpoint = self._unanimous_checkpoint and bool(payload.get("request_resolution")) if self._turn_index else bool(payload.get("request_resolution"))
         if self.phase == "CRUCIAL_DISPUTE":
             conclusion = payload.get("operative_conclusion")
+            if payload.get("conclusion_agreed") and self.decision_options and conclusion not in self.decision_options:
+                return "unknown_decision"
             if payload.get("conclusion_agreed") and isinstance(conclusion, str) and conclusion:
                 self._conclusions[event["actor"]] = conclusion
             else:
@@ -638,6 +653,14 @@ class DebateController:
             "DEADLOCK",
         } or not isinstance(candidate.get("decision"), str) or not candidate["decision"]:
             return "invalid_resolution_candidate"
+        if self.decision_options:
+            if candidate["decision"] not in self.decision_options:
+                return "unknown_decision"
+            rationale = candidate.get("rationale")
+            if not isinstance(rationale, list) or not rationale or any(
+                not isinstance(reason, str) or not reason.strip() for reason in rationale
+            ):
+                return "invalid_rationale"
         winner = candidate.get("winner")
         if candidate["outcome"] == "WINNER":
             if winner not in self.advocates:
@@ -1131,7 +1154,12 @@ class DebateController:
     def from_dict(cls, state: Dict[str, Any], *, now: Optional[Callable[[], str]] = None) -> "DebateController":
         if not isinstance(state, dict) or state.get("schema_version") != SCHEMA_VERSION:
             raise ValueError("unsupported schema_version")
-        controller = cls(state["debate_id"], state["participants"], emergency_safety=state.get("emergency_safety"), now=now)
+        controller = cls(
+            state["debate_id"], state["participants"],
+            emergency_safety=state.get("emergency_safety"),
+            decision_options=state.get("decision_options"),
+            now=now,
+        )
         for key, value in state.items():
             if key not in {"_now", "_load_after_init"}:
                 setattr(controller, key, copy.deepcopy(value))
@@ -1353,6 +1381,7 @@ class DebateController:
             self.debate_id,
             self.participants,
             emergency_safety=self.emergency_safety,
+            decision_options=self.decision_options,
             now=lambda: current_time[0],
         )
         for event in self.events:
@@ -1390,6 +1419,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     init_parser.add_argument("--state", required=True, type=Path)
     init_parser.add_argument("--debate-id", required=True)
     init_parser.add_argument("--participants", required=True, type=Path)
+    init_parser.add_argument("--decision-option", action="append", help="repeat for each frozen operative choice")
     init_parser.add_argument("--event-limit", type=int, default=10000)
     init_parser.add_argument("--time-limit-seconds", type=float)
 
@@ -1411,7 +1441,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 "time_limit_seconds": args.time_limit_seconds,
             }
             controller = DebateController(
-                args.debate_id, participants, emergency_safety=safety
+                args.debate_id, participants, emergency_safety=safety, decision_options=args.decision_option
             )
             _write_state(args.state, controller)
             print(controller.to_json())

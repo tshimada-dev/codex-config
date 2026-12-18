@@ -157,6 +157,51 @@ class CleanupStaleCodexSessionsTest(unittest.TestCase):
             [item["id"] for item in plan["latest_project_session_candidates"]],
         )
 
+    def _share_rollout(self, updated_at_ms):
+        path = self.sessions / "rollout-old-isolated.jsonl"
+        connection = sqlite3.connect(self.root / "state_5.sqlite")
+        try:
+            connection.execute("UPDATE threads SET cwd = '/chosen' WHERE id = 'old-isolated'")
+            connection.execute(
+                "INSERT INTO threads(id, rollout_path, updated_at_ms, cwd) VALUES (?, ?, ?, ?)",
+                ("shared", str(path.relative_to(self.root)), updated_at_ms, "/other"),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+    def test_shared_rollout_protects_owners_and_connected_threads(self):
+        self._share_rollout(self.recent_ms)
+        connection = sqlite3.connect(self.root / "state_5.sqlite")
+        connection.execute("UPDATE threads SET updated_at_ms = ? WHERE id = 'old-file-recent-db'", (self.old_ms,))
+        connection.execute("INSERT INTO thread_spawn_edges VALUES ('old-isolated', 'old-file-recent-db', 'done')")
+        connection.commit()
+        connection.close()
+        plan = cleanup.build_plan(self.root, self.cutoff)
+        self.assertEqual([], plan["candidates"])
+        self.assertEqual(0, plan["stats"]["cross_boundary_edges"])
+
+    def test_project_filter_cannot_hide_other_rollout_owner(self):
+        self._share_rollout(self.old_ms)
+        plan = cleanup.build_plan(self.root, self.cutoff, ["/chosen"])
+        self.assertEqual([], plan["candidates"])
+
+    def test_rollout_becoming_shared_during_backup_aborts_before_first_move(self):
+        baseline = self._baseline()
+        output = self.root / "backups" / "shared-after-plan"
+        original_backup = cleanup.backup_sqlite
+
+        def backup_then_share(source, destination):
+            original_backup(source, destination)
+            if source.name == "state_5.sqlite":
+                self._share_rollout(self.recent_ms)
+
+        with mock.patch.object(cleanup, "backup_sqlite", side_effect=backup_then_share):
+            with self.assertRaisesRegex(RuntimeError, "rollout"):
+                cleanup.execute_cleanup(self.root, self.cutoff, output, baseline)
+        self.assertFalse((output / "quarantine").exists())
+        self.assertTrue((self.sessions / "rollout-old-isolated.jsonl").exists())
+
     def test_plan_accepts_schema_without_agent_job_items(self):
         connection = sqlite3.connect(self.root / "state_5.sqlite")
         connection.execute("DROP TABLE agent_job_items")

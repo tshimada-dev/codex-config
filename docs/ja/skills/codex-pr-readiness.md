@@ -1,6 +1,6 @@
 ---
 source: skills/codex-pr-readiness/SKILL.md
-source_blob: d4d6f6caa596eb4f1d98593f1e79cf665da75657
+source_blob: 5f4ca6236a6450ab9ac61a916b1fcc6a7d108752
 canonical: false
 ---
 
@@ -39,7 +39,9 @@ verification を skip した場合は、理由、実行すべきだった comman
 
 reviewまたはCI follow-upで恒久修正が判明した場合はfindingを記録して `codex-implementation` へ遷移し、修正と必須verificationの完了後にreadinessを再開する。
 
-subagents が使える場合は、stage/commit 前の focused pre-PR review を reviewer agent に任せる。
+小さな差分は直接確認する。委譲が許可され、リスクや複雑さ、別の視点を求める依頼から必要な場合は、ステージ前に独立したレビューを行う。
+
+作業ノートがある場合は、最終差分、CI、納品状況と検証・引き継ぎ・次の作業を照合する。ローカルの成功とリモートの確認待ちを分けて記録する。
 
 packaging 前は共通契約の worktree-preservation rule に従い、requested change と unrelated work を分離する。
 

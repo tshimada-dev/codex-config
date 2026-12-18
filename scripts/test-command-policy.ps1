@@ -6,6 +6,7 @@ $ErrorActionPreference = "Stop"
 $ScriptDir = Split-Path -Parent $PSCommandPath
 $RepoRoot = Split-Path -Parent $ScriptDir
 $RulesPath = Join-Path $RepoRoot "rules/command-policy.rules"
+$DefaultRulesPath = Join-Path $RepoRoot "rules/default.rules"
 
 if (-not (Get-Command codex -ErrorAction SilentlyContinue)) {
     throw "The Codex CLI is required to validate command-policy.rules with execpolicy."
@@ -17,7 +18,7 @@ function Assert-ExecPolicyDecision {
         [Parameter(Mandatory = $true)][ValidateSet("allow", "prompt", "forbidden")][string]$Expected
     )
 
-    $output = & codex execpolicy check --pretty --rules $RulesPath -- @Command
+    $output = & codex execpolicy check --pretty --rules $DefaultRulesPath --rules $RulesPath -- @Command
     if ($LASTEXITCODE -ne 0) {
         throw "execpolicy failed for '$($Command -join ' ')' with exit code $LASTEXITCODE."
     }

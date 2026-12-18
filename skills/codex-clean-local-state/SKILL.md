@@ -14,6 +14,7 @@ Use aggregate metadata only. Never read transcript contents, `auth.json`, secret
 - Fix one timezone-aware cutoff before shutdown. Do not let the retention window drift while waiting for the app to exit.
 - Remove a thread only when both its transcript mtime and `threads.updated_at_ms` predate the cutoff.
 - Protect the complete parent/child spawn component of any recent, missing, outside-root, unknown-timestamp, or job-referenced thread.
+- Before filtering by project, protect every thread that shares a resolved rollout path and its entire spawn component. Recheck candidates under a database write lock after backup and stop before moving any transcript if the selection changed.
 - Treat `agent_job_items` as an optional schema-generation table: when present, require `assigned_thread_id` and protect every referenced thread; when the table is wholly absent, record that reference source as unavailable and continue using the spawn graph. Never accept a present but incompatible table.
 - Preserve transcript files without matching DB evidence.
 - Require every execution candidate's ID, path, size, file mtime, DB timestamp, and archive state to match the approved baseline. Abort if new or materially changed candidates appear.
@@ -84,7 +85,7 @@ Tell the user to fully quit Codex from the tray, wait for cleanup, reopen the ap
 On non-Windows systems, do not use the PowerShell waiter. Arrange an equivalent external process that waits for all Codex desktop processes to exit, or have the user run the executor from a separate terminal after shutdown:
 
 ```text
-python cleanup_stale_codex_sessions.py --root <CODEX_HOME> --cutoff <CUTOFF> --execute --ack-app-stopped --baseline <PLAN> --output-dir <NEW_OUTPUT_DIR>
+python scripts/cleanup_stale_codex_sessions.py --root <CODEX_HOME> --cutoff <CUTOFF> --execute --ack-app-stopped --baseline <PLAN> --output-dir <NEW_OUTPUT_DIR>
 ```
 
 Do not pass `--ack-app-stopped` while the app is running.

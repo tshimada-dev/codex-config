@@ -1,6 +1,6 @@
 ---
 source: skills/codex-debug-discipline/SKILL.md
-source_blob: 46ce2a9159728b3859bdc7aa307d2251782c2a5a
+source_blob: 87aee3c3d13aedfd3f6800c54278f5e08cf2247f
 canonical: false
 ---
 
@@ -24,7 +24,7 @@ bug、failing tests、flaky behavior、performance regression、wrong output、c
 - まず症状を再現または観察する。
 - 失敗している command、route、input、state、expected/actual を切り分ける。
 - static inspection だけで飛びつかず、可能な限り runnable reproduction を作る。
-- subagents が使える場合は、異なる仮説や独立した証拠収集を並列 probe として任せる。
+- 委譲が許可され、異なる仮説や独立した証拠を並行して検証する価値があれば分担する。短い再現確認は親が行う。
 - 必要なら最小限の instrumentation を入れ、最後に削除する。
 - root cause と scope が見えたら、bounded work は `codex-implementation`、広い work は `codex-plan-slices` へ遷移する。
 - UI behavior の defect では fix 後に `codex-ui-quality-gate` を使う。

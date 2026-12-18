@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -55,24 +56,44 @@ def is_sensitive_looking(relative_path: Path) -> bool:
     )
 
 
+def reject_link(path: Path) -> None:
+    if path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction()):
+        raise RuntimeError(f"unsupported link: {path}")
+    if os.name == "nt" and not hasattr(path, "is_junction"):
+        try:
+            attributes = path.lstat().st_file_attributes
+        except FileNotFoundError:
+            return
+        if attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise RuntimeError(f"unsupported link: {path}")
+
+
+def resolve_unlinked(path: Path) -> Path:
+    absolute = path.absolute()
+    for part in reversed(absolute.parents):
+        reject_link(part)
+    reject_link(absolute)
+    return absolute.resolve()
+
+
 def snapshot_tree(path: Path) -> dict[str, Any]:
-    root = path.resolve()
+    root = resolve_unlinked(path)
     if not root.is_dir():
         raise FileNotFoundError(root)
     files: dict[str, dict[str, Any]] = {}
     sensitive_paths: list[str] = []
-    for item in sorted(root.rglob("*")):
-        if item.is_symlink() or (hasattr(item, "is_junction") and item.is_junction()):
-            raise RuntimeError(f"skill tree contains an unsupported link: {item.relative_to(root)}")
-        if not item.is_file():
-            continue
-        relative = item.relative_to(root)
-        if is_ignored(relative):
-            continue
-        key = relative.as_posix()
-        files[key] = {"size_bytes": item.stat().st_size, "sha256": sha256(item)}
-        if is_sensitive_looking(relative):
-            sensitive_paths.append(key)
+    pending = [root]
+    while pending:
+        for item in sorted(pending.pop().iterdir()):
+            reject_link(item)
+            relative = item.relative_to(root)
+            key = relative.as_posix()
+            if is_sensitive_looking(relative):
+                sensitive_paths.append(key)
+            elif item.is_dir():
+                pending.append(item)
+            elif item.is_file() and not is_ignored(relative):
+                files[key] = {"size_bytes": item.stat().st_size, "sha256": sha256(item)}
     return {
         "schema_version": SCHEMA_VERSION,
         "root": str(root),
@@ -82,10 +103,13 @@ def snapshot_tree(path: Path) -> dict[str, Any]:
 
 
 def write_json(path: Path, value: Any) -> None:
-    path = path.resolve()
+    path = resolve_unlinked(path)
+    if is_sensitive_looking(path):
+        raise RuntimeError("refusing sensitive-looking snapshot output")
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
-    temp.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    with temp.open("x", encoding="utf-8") as target:
+        target.write(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
     os.replace(temp, path)
 
 
@@ -133,12 +157,12 @@ def verify_installed_skill(
     if not SKILL_NAME_PATTERN.fullmatch(skill_name):
         raise ValueError("promoted skill name must match codex-[a-z0-9-]+")
 
-    repo_root = repo_root.resolve()
-    codex_home = codex_home.resolve()
-    repo_skills_root = (repo_root / "skills").resolve()
-    installed_skills_root = (codex_home / "skills").resolve()
-    repo_skill = (repo_skills_root / skill_name).resolve()
-    installed_skill = (installed_skills_root / skill_name).resolve()
+    repo_root = resolve_unlinked(repo_root)
+    codex_home = resolve_unlinked(codex_home)
+    repo_skills_root = resolve_unlinked(repo_root / "skills")
+    installed_skills_root = resolve_unlinked(codex_home / "skills")
+    repo_skill = resolve_unlinked(repo_skills_root / skill_name)
+    installed_skill = resolve_unlinked(installed_skills_root / skill_name)
     require_direct_child(repo_skill, repo_skills_root, "repository skill")
     require_direct_child(installed_skill, installed_skills_root, "installed skill")
     if not repo_skill.is_dir():
@@ -146,6 +170,13 @@ def verify_installed_skill(
     if not installed_skill.is_dir():
         raise FileNotFoundError(installed_skill)
 
+    # Git status can read tracked files. Reject unsafe trees first.
+    repo_snapshot = snapshot_tree(repo_skill)
+    if repo_snapshot["sensitive_paths"]:
+        raise RuntimeError("repository skill contains sensitive-looking files")
+    installed_snapshot = snapshot_tree(installed_skill)
+    if installed_snapshot["sensitive_paths"]:
+        raise RuntimeError("installed skill contains sensitive-looking files")
     source_commit = run_git(repo_root, "rev-parse", "HEAD").strip()
     relative_skill_root = f"skills/{skill_name}"
     status = run_git(
@@ -171,13 +202,9 @@ def verify_installed_skill(
         for path in tracked_paths
         if path.startswith(relative_skill_root + "/")
     ]
-    repo_snapshot = snapshot_tree(repo_skill)
     if sorted(repo_snapshot["files"]) != tracked_relative:
         raise RuntimeError("repository skill tree does not exactly match tracked repository files")
-    if repo_snapshot["sensitive_paths"]:
-        raise RuntimeError("repository skill contains sensitive-looking files")
 
-    installed_snapshot = snapshot_tree(installed_skill)
     comparable_repo = {
         "files": repo_snapshot["files"],
         "sensitive_paths": repo_snapshot["sensitive_paths"],
@@ -189,7 +216,7 @@ def verify_installed_skill(
     if comparable_repo != comparable_installed:
         raise RuntimeError("installed skill tree does not exactly match the committed repository skill")
 
-    manifest_path = codex_home / ".codex-config-managed-files"
+    manifest_path = resolve_unlinked(codex_home / ".codex-config-managed-files")
     if not manifest_path.is_file():
         raise FileNotFoundError(manifest_path)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -220,15 +247,20 @@ def verify_promotion(
     old_skill_path: Path,
     source_snapshot_path: Path,
 ) -> dict[str, Any]:
-    codex_home = codex_home.resolve()
-    installed_skills_root = (codex_home / "skills").resolve()
-    installed_skill = (installed_skills_root / skill_name).resolve()
-    old_skill = old_skill_path.resolve()
+    if not SKILL_NAME_PATTERN.fullmatch(skill_name):
+        raise ValueError("promoted skill name must match codex-[a-z0-9-]+")
+    codex_home = resolve_unlinked(codex_home)
+    installed_skills_root = resolve_unlinked(codex_home / "skills")
+    installed_skill = resolve_unlinked(installed_skills_root / skill_name)
+    old_skill = resolve_unlinked(old_skill_path)
     require_direct_child(old_skill, installed_skills_root, "old skill")
     if old_skill == installed_skill:
         raise ValueError("old skill path must differ from the promoted installed skill")
     if not old_skill.is_dir():
         raise FileNotFoundError(old_skill)
+    source_snapshot_path = resolve_unlinked(source_snapshot_path)
+    if is_sensitive_looking(source_snapshot_path):
+        raise RuntimeError("refusing sensitive-looking source snapshot")
     if not source_snapshot_path.is_file():
         raise FileNotFoundError(source_snapshot_path)
 

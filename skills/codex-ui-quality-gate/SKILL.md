@@ -16,7 +16,7 @@ Read and follow [`../../rules/development-workflow.md`](../../rules/development-
 
 ## Subagent UI Checks
 
-When subagents are available, prefer delegating focused UI verification to a worker after the changed route and expected states are clear:
+Check a local change directly. When authorized, delegate independent routes or device checks only if the worker can access the browser and the split saves work.
 
 - Give the worker the URL, viewport targets, changed surfaces, interactions to exercise, and artifact rules.
 - Ask for concise evidence: route, viewport, overflow status, console status, interactions tested, and screenshots path only if kept intentionally.

@@ -14,6 +14,8 @@ Use this skill to deliver the requested repository behavior with credible eviden
 
 Read and follow [`../../rules/development-workflow.md`](../../rules/development-workflow.md) before editing. This skill owns durable implementation edits and must preserve the shared expected-outcome and evidence trace.
 
+For a small, well-understood change, state the expected behavior and focused check in one line, then proceed. Reuse applicable evidence and instructions already in context. Expand the plan and verification for unclear requirements, shared interfaces or significant risk.
+
 ## Composition
 
 Use after `codex-repo-scout` for unfamiliar code. For bugs, use after `codex-debug-discipline` has produced a reproduction or code-path finding. For UI changes, run `codex-ui-quality-gate` before final delivery.
@@ -22,6 +24,7 @@ Use after `codex-repo-scout` for unfamiliar code. For bugs, use after `codex-deb
 
 - Confirm the expected outcome, constraints, applicable acceptance criteria, and named evidence before changing behavior.
 - Discover the repository's relevant checks. Prefer a focused fail-first check when a stable, deterministic, low-cost seam exists; otherwise record why and identify the narrowest credible alternative before editing.
+- Review any active run note for scope and prior decisions. Prefer existing helpers, types and conventions. Check the final diff for accidental churn, debug output and unrelated edits.
 - Make the smallest architecturally coherent change within scope, following repository conventions and preserving existing user work.
 - Run focused evidence first, then broaden verification in proportion to the affected contract. Distinguish local substitutes from CI-equivalent evidence.
 - Record material deviations, unresolved conflicts, unavailable checks, and failures not caused by the change instead of silently treating them as success.

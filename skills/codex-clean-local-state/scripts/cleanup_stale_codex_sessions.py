@@ -190,6 +190,7 @@ def build_plan(
     protected_seeds: set[str] = set()
     row_by_id: dict[str, sqlite3.Row] = {}
     path_by_id: dict[str, Path] = {}
+    rollout_owners: dict[str, set[str]] = defaultdict(set)
 
     for row in rows:
         thread_id = str(row["id"])
@@ -200,6 +201,7 @@ def build_plan(
             protected_seeds.add(thread_id)
             continue
         path = resolve_rollout_path(root, str(raw_path))
+        rollout_owners[str(path).casefold()].add(thread_id)
         if not is_within(path, allowed_roots) or path.suffix.lower() != ".jsonl":
             stats["protected_outside_allowed_roots"] += 1
             protected_seeds.add(thread_id)
@@ -222,6 +224,11 @@ def build_plan(
             if not db_is_old:
                 stats["protected_recent_or_unknown_db_signal"] += 1
 
+    # Establish ownership before project filtering and spawn-tree propagation.
+    for owners in rollout_owners.values():
+        if len(owners) > 1:
+            protected_seeds.update(owners)
+            stats["protected_shared_rollout"] += len(owners)
     protected_seeds.update(job_refs)
     adjacency: dict[str, set[str]] = defaultdict(set)
     for parent_id, child_id in edges:
@@ -335,6 +342,7 @@ def build_plan(
             "requires_file_mtime_before_cutoff": True,
             "requires_db_updated_at_before_cutoff": True,
             "protects_connected_spawn_tree": True,
+            "protects_shared_rollout_paths": True,
             "protects_agent_job_references": agent_job_reference_source == "agent_job_items",
             "agent_job_reference_source": agent_job_reference_source,
             "preserves_unmapped_files": True,
@@ -607,7 +615,16 @@ def execute_cleanup(root: Path, cutoff: datetime, output_dir: Path, baseline_pat
     moved: list[tuple[Path, Path]] = []
     index_rewritten = False
     db_committed = False
+    connection = sqlite3.connect(state_path, timeout=10)
     try:
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute("PRAGMA busy_timeout=10000")
+        connection.execute("BEGIN IMMEDIATE")
+        # Backups can take time. Block competing writers while rechecking the
+        # full selection, including rollout ownership, through metadata commit.
+        locked_plan = build_plan(root, cutoff, project_cwds)
+        if locked_plan["candidates"] != plan["candidates"]:
+            raise RuntimeError("rollout candidates changed after execution planning")
         for item in plan["candidates"]:
             relative = Path(item["relative_path"])
             source = (root / relative).resolve()
@@ -630,42 +647,33 @@ def execute_cleanup(root: Path, cutoff: datetime, output_dir: Path, baseline_pat
 
         rewrite_session_index(index_path, candidate_ids)
         index_rewritten = True
-        connection = sqlite3.connect(state_path, timeout=10)
-        try:
-            connection.execute("PRAGMA foreign_keys=ON")
-            connection.execute("PRAGMA busy_timeout=10000")
-            connection.execute("BEGIN IMMEDIATE")
-            connection.execute("CREATE TEMP TABLE cleanup_candidate_ids (id TEXT PRIMARY KEY)")
-            connection.executemany("INSERT INTO cleanup_candidate_ids(id) VALUES (?)", [(item,) for item in candidate_ids])
-            active_job_refs = 0
-            if table_columns(connection, "agent_job_items"):
-                require_tables(connection, OPTIONAL_STATE_TABLES, "state_5.sqlite")
-                active_job_refs = connection.execute(
-                    "SELECT COUNT(*) FROM agent_job_items "
-                    "WHERE assigned_thread_id IN (SELECT id FROM cleanup_candidate_ids)"
-                ).fetchone()[0]
-            if active_job_refs:
-                raise RuntimeError("a cleanup candidate became referenced by an agent job")
-            connection.execute(
-                "DELETE FROM thread_spawn_edges WHERE parent_thread_id IN (SELECT id FROM cleanup_candidate_ids) "
-                "OR child_thread_id IN (SELECT id FROM cleanup_candidate_ids)"
+        connection.execute("CREATE TEMP TABLE cleanup_candidate_ids (id TEXT PRIMARY KEY)")
+        connection.executemany("INSERT INTO cleanup_candidate_ids(id) VALUES (?)", [(item,) for item in candidate_ids])
+        active_job_refs = 0
+        if table_columns(connection, "agent_job_items"):
+            require_tables(connection, OPTIONAL_STATE_TABLES, "state_5.sqlite")
+            active_job_refs = connection.execute(
+                "SELECT COUNT(*) FROM agent_job_items "
+                "WHERE assigned_thread_id IN (SELECT id FROM cleanup_candidate_ids)"
+            ).fetchone()[0]
+        if active_job_refs:
+            raise RuntimeError("a cleanup candidate became referenced by an agent job")
+        connection.execute(
+            "DELETE FROM thread_spawn_edges WHERE parent_thread_id IN (SELECT id FROM cleanup_candidate_ids) "
+            "OR child_thread_id IN (SELECT id FROM cleanup_candidate_ids)"
+        )
+        connection.execute("DELETE FROM thread_dynamic_tools WHERE thread_id IN (SELECT id FROM cleanup_candidate_ids)")
+        connection.execute("DELETE FROM threads WHERE id IN (SELECT id FROM cleanup_candidate_ids)")
+        deleted_threads = connection.execute("SELECT changes()").fetchone()[0]
+        if deleted_threads != len(candidate_ids):
+            raise RuntimeError(
+                f"thread deletion count mismatch: expected {len(candidate_ids)}, got {deleted_threads}"
             )
-            connection.execute("DELETE FROM thread_dynamic_tools WHERE thread_id IN (SELECT id FROM cleanup_candidate_ids)")
-            connection.execute("DELETE FROM threads WHERE id IN (SELECT id FROM cleanup_candidate_ids)")
-            deleted_threads = connection.execute("SELECT changes()").fetchone()[0]
-            if deleted_threads != len(candidate_ids):
-                raise RuntimeError(
-                    f"thread deletion count mismatch: expected {len(candidate_ids)}, got {deleted_threads}"
-                )
-            connection.commit()
-            db_committed = True
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
+        connection.commit()
+        db_committed = True
     except Exception:
         if not db_committed:
+            connection.rollback()
             if index_rewritten and (backup_dir / "session_index.jsonl").exists():
                 shutil.copy2(backup_dir / "session_index.jsonl", index_path)
             for source, destination in reversed(moved):
@@ -673,6 +681,8 @@ def execute_cleanup(root: Path, cutoff: datetime, output_dir: Path, baseline_pat
                     source.parent.mkdir(parents=True, exist_ok=True)
                     os.replace(destination, source)
         raise
+    finally:
+        connection.close()
 
     for source, _ in moved:
         remove_empty_parents(source.parent, allowed_roots)

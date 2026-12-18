@@ -49,36 +49,9 @@ Use subagents when authorized and a bounded assignment can run independently alo
 
 Skip subagents for tiny edits, single-file linear changes, urgent blocking work, unavailable tooling, or when the user asks not to use them.
 
-When using subagents, prefer subagent-first execution for broad or parallel work to preserve parent context:
+Use the runtime's supported options and applicable delegation policy. Give each worker its task, dependencies, allowed files, acceptance criteria and checks. Separate write scopes or serialize dependent edits. Protect existing changes.
 
-- Parent keeps only the objective, slice list, ownership map, dependency graph, final verification plan, and unresolved risks.
-- Delegate repo scouting by subsystem to explorer agents instead of reading large file sets in the parent.
-- Delegate implementation only when write scopes are disjoint or clearly serial.
-- Delegate review, UI smoke checks, and focused test expansion when they can run in parallel with parent integration work.
-- Ask agents to return concise reports: changed files, tests/checks run, important findings, risks, and integration notes.
-- Do not paste large source files, logs, screenshots, or raw diffs from agents into parent context unless they are the artifact under review.
-- Parent integrates results, resolves conflicts, runs final verification, and makes release/PR judgments.
-
-For small or linear work, keep the parent session direct instead of delegating merely because subagents are available.
-
-Close completed subagents when their results have been integrated or are no longer needed; stale completed threads still consume the available agent-thread budget in long sessions.
-
-Delegate only bounded side work:
-
-- Good: implement one isolated module, write tests for a changed surface, inspect a specific subsystem.
-- Bad: final integration, release decisions, broad architecture judgment, or urgent blocking work.
-
-Every worker assignment must include:
-
-```text
-Task:
-Write scope:
-Dependencies completed:
-Acceptance criteria:
-Tests/checks:
-Do not revert or overwrite changes made by others.
-Report changed files, tests run, and unresolved issues.
-```
+Ask for findings with paths, changed files, verification results and remaining risks. The parent integrates the results and owns final verification and release decisions. Use the available completion controls only when follow-up is unnecessary. If delegation is unavailable, complete the slices in dependency order.
 
 ## Plan Artifact
 

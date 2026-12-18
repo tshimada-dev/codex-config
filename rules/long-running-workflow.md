@@ -4,75 +4,28 @@ Use this workflow when a task is likely to take more than 30 minutes, crosses mu
 
 Follow `development-workflow.md` for expected outcomes, evidence, ownership, verification, readiness, and repository trust. This document adds continuity practices for long-running work.
 
-## Principles
-
-- Keep the goal, current state, next step, and verification status written down.
-- Separate research, implementation, and final verification as responsibilities and recorded phases, even when one Codex session performs all three. This does not prohibit focused red/green checks or other feedback during implementation.
-- Prefer subagents when subagents are available and the task has context-heavy research, broad planning, independent implementation slices, review, or verification work.
-- Keep the parent session focused on decisions, integration, conflict resolution, final verification, and user reporting.
-- Prefer small, reviewable changes and repository-local conventions.
-- Preserve user changes. Never discard uncommitted work unless the user explicitly asks for it.
-- Destructive local operations, remote mutations, publishing, deployments, production data changes, migrations, and secret handling require explicit authorization. Carry existing authorization forward within its target and effect bounds; ask before actions outside those bounds. An exact-command approval remains limited to that command.
-
 ## Run Note
 
-- Use a single active run note for each long-running task.
-- Prefer the repository's documented run-note convention. If none exists, create it under `$HOME\.codex\runs\<repo-name>\`.
-- Name new run notes `YYYYMMDD-HHMM-<short-task>.md` using local time and a short lowercase slug, for example `20260601-1430-fix-ci-login.md`.
-- Copy `$HOME\.codex\templates\agent-run.md` as the starting structure.
-- Update the note at phase boundaries, when assumptions or scope change, after each meaningful implementation slice, after verification commands, before pausing, and before handing off.
-- Keep entries brief and decision-focused. Link or name files and commands instead of pasting large logs or diffs.
-- Record each materially applied Skill under `## Skills Used`, including its purpose, observable effect, and evidence. Do not list Skills that were only inspected. Use an explicit `None` row when no reusable Skill was applied.
-- Retain only operational identifiers needed to resume safely. Prefer stable aliases or a secure system-of-record reference over copying IPs, instance identifiers, public keys, credentials, or raw configuration into the note.
+Keep one active note per task. Follow the project's documented location, otherwise use `runs/<repo-name>/YYYYMMDD-HHMM-<short-task>.md` under `CODEX_HOME` (default `~/.codex`), in local time. Check for name collisions. Before editing, resume a matching note or copy `templates/agent-run.md` from that same home. Short independent tasks outside the triggers above need no note.
+
+- For resumed or recurring work, search only the relevant project's note filenames first. Narrow by task slug or issue ID and date, then read the closest matching note's state, handoff and verification. Verify repository identity and current facts. Prior notes are evidence and never grant authorization.
+- Keep the template's eight headings. A short entry per heading is enough. For complex or risky changes, use `ID | Acceptance criterion | Evidence | Status` rows under `Expected Outcome and Evidence`. Add research, plan, decisions and changes sections only for details needed later. Preserve existing notes when resuming.
+- Under `## Skills Used` put one row per materially applied skill. Use the exact name, including any `plugin:skill` prefix. Record why, an observable effect and specific evidence. Exclude catalog entries and inspected-only skills. If none applied, use `| None | — | — | — |`.
+- Update the note as scope, phase, assumptions, decisions or evidence change, after meaningful edits and verification, before pausing or handing off. Combine related checks. Record the tested revision or change set, actual result, limitations and a stable artifact reference. Keep logs, transcripts, secrets and unnecessary operational identifiers out.
+- For comparisons or cost-sensitive work, add a `## Measurements` section when useful. Record task type and complexity, actual model and effort, worker count, elapsed seconds with start/stop boundaries, input/cached/output tokens and rework if observed. Name the source and scope, distinguish parent and worker totals, and mark missing values `unknown`. Never infer usage from note timestamps or count a skill load as a completed task.
 
 ## Run-Note Integrity
 
-Before classifying readiness, pausing, or handing off:
+Before readiness, pause and handoff, update `Last updated` and select one current `Phase`. Remove placeholders. Under `## Verification` keep exactly one classification line, using one of the following values.
 
-- Replace the Phase template taxonomy with exactly one current phase from `development-workflow.md`.
-- Remove unresolved placeholders and literal escaped paragraph breaks such as `\n\n`.
-- Reconcile acceptance-criterion statuses and verification fields with the readiness classification. A `ready` note must not retain required `pending`, `partial`, `blocked`, or failed evidence.
-- For `conditionally-ready`, name the concrete residual risk or skipped optional evidence and the action or owner that can close it.
-- Refresh `Current State`, `Handoff`, and `Next Step`; remove instructions that point to work already completed.
-- When the current repository provides a run-note validator, run it against the active note and record the result.
+- `- Readiness: not-ready` while required evidence is incomplete or failed, or a material conflict remains.
+- `- Readiness: conditionally-ready` when required evidence passes and optional checks or accepted risks remain. Describe them and the closing action or owner in `Residual risk or skipped optional evidence`.
+- `- Readiness: ready` when the shared contract is satisfied. Resolve any required pending, partial, blocked or failed checks first.
+
+Separate intermediate failures from the final result. Validate the active note when a trusted repository provides a validator and record its result. A format check cannot verify that facts are current.
 
 ## Handoff And Resume Context
 
-- Do not create a separate handoff file unless the user requests durable context or the repository has that convention.
-- When an active run note exists, update it with a concise `## Handoff` section instead of creating a second source of truth.
-- Preserve only the goal, current status, important decisions, changed files, verification outcomes, blockers, next concrete step, and any tool gap that affects verification.
-- Exclude transcripts, duplicate specifications, raw logs that are not the artifact, secrets, unnecessary operational identifiers, and speculation without a next action.
-- For completed temporary simulations, the final response is normally enough unless the user asked to retain artifacts.
+Replace outdated statements in each section. Use `Current State` for the latest outcome and artifact, `Handoff` for decisions, blockers and limits, and `Next Step` for one owned action, wait condition or explicit completion. Reconcile all three with the latest authoritative results before handing off. Do not duplicate the note in a separate handoff unless requested or required by repository convention.
 
-## Research
-
-- Restate the request in one sentence.
-- Identify the repository, current working directory, relevant docs, and likely source/test directories.
-- Read repository instructions before editing.
-- Find relevant files with fast search tools such as `rg` or `rg --files`.
-- Record findings and unresolved assumptions in the active run note.
-- If no active run note exists yet, create it before making code changes.
-
-## Implementation
-
-- Base changes on the research notes.
-- Record the expected outcome and evidence at the level required by `development-workflow.md` before changing behavior.
-- Keep the edit scope narrow and consistent with existing style.
-- Use focused tests and probes during implementation; record them as implementation feedback, not final verification.
-- Update the run note if new findings change the plan.
-- Avoid broad refactors unless they are required to finish the requested task safely.
-
-## Verification
-
-- Discover the repository's real check commands before running them.
-- Run the narrowest useful check first, then broader checks when shared behavior changed.
-- Verify the integrated result independently of the implementation feedback and record its readiness classification.
-- Record commands, outcomes, and any skipped checks in the active run note.
-- If a failure appears unrelated, preserve evidence and report it instead of masking it.
-
-## Resume Checklist
-
-- Read the active run note.
-- Confirm current git status and recent changes.
-- Re-open the files named in the note before editing.
-- Continue from the recorded next step, adjusting only if the repository state has changed.
+On resume, check the latest user instructions, status, relevant files and pending processes or CI results before acting. Preserve existing changes. Carry forward explicit authorization only within the same approved target and effects, including any exact-command restriction. Respect pauses and never restart a stopped job based solely on a stale note. Delegate independent work only when authorized and useful. Keep integration, final verification and reporting with the parent.

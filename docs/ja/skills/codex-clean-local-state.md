@@ -1,6 +1,6 @@
 ---
 source: skills/codex-clean-local-state/SKILL.md
-source_blob: 799933484592fda2d4436663b2a27ac55b487007
+source_blob: c53d09901892e76cd58e8b1bc1cbfc5141a257e4
 canonical: false
 ---
 
@@ -19,6 +19,7 @@ canonical: false
 - shutdown前にtimezone付きcutoffを1つ固定し、app終了待ちの間にretention windowを動かさない。
 - transcript mtimeと`threads.updated_at_ms`の両方がcutoffより古いthreadだけを候補にする。
 - recent、missing、root外、timestamp不明、job参照中のthreadが含まれるparent/child spawn component全体を保護する。
+- プロジェクトで絞り込む前に、同じファイルを指すすべてのスレッドと、親子関係でつながるスレッド全体を保護する。バックアップ後にDBの書き込みロックを取得して候補を再確認し、変更があればファイルを移動する前に停止する。
 - `agent_job_items`をschema generationによっては存在しないoptional tableとして扱う。存在する場合は`assigned_thread_id`を必須とし、参照されるthreadをすべて保護する。table全体が存在しない場合だけreference sourceをunavailableとして記録し、spawn graphによる保護を継続する。存在するが非互換なtableは受け入れない。
 - DB evidenceと対応しないtranscript fileは保持する。
 - 実行候補のID、path、size、file mtime、DB timestamp、archive stateを承認済みbaselineと一致させる。新規候補や実質的に変化した候補があれば停止する。
@@ -89,7 +90,7 @@ userにtrayからCodexを完全終了し、cleanup完了後にappを再起動し
 Windows以外ではPowerShell waiterを使わず、すべてのCodex Desktop process終了を待つ外部processを用意するか、別terminalからexecutorを実行してもらう。
 
 ```text
-python cleanup_stale_codex_sessions.py --root <CODEX_HOME> --cutoff <CUTOFF> --execute --ack-app-stopped --baseline <PLAN> --output-dir <NEW_OUTPUT_DIR>
+python scripts/cleanup_stale_codex_sessions.py --root <CODEX_HOME> --cutoff <CUTOFF> --execute --ack-app-stopped --baseline <PLAN> --output-dir <NEW_OUTPUT_DIR>
 ```
 
 app実行中に`--ack-app-stopped`を渡さない。

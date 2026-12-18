@@ -18,7 +18,7 @@ This skill owns workflow and evidence artifacts used for packaging, such as read
 
 ## Subagent Review
 
-When subagents are available, prefer a reviewer agent for a focused pre-PR pass before staging or committing:
+Review small diffs directly. When authorized, use an independent reviewer before staging or committing if risk, complexity or a requested second opinion warrants it.
 
 - Ask it to inspect the diff for bugs, missing tests, unrelated changes, risky generated files, and PR summary gaps.
 - Require findings with file paths and severity, plus a concise verification recommendation.
@@ -47,6 +47,8 @@ When subagents are available, prefer a reviewer agent for a focused pre-PR pass 
    - known risks
 
 If verification is skipped or unavailable, state the exact reason, what would have been run, and residual risk. Do not report `ready` when required evidence was skipped or is unavailable.
+
+When keeping a run note, reconcile the final diff, CI and delivery state with its verification, handoff and next step. Record a pending remote check separately from local success.
 
 Before packaging, apply the shared contract's worktree-preservation rules and keep the requested change separate from unrelated work.
 
