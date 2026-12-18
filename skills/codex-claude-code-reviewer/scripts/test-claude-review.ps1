@@ -20,7 +20,7 @@ function claude {
     $input | & python -c @'
 import json, os, sys
 with open(sys.argv[1], "w", encoding="utf-8") as f:
-    json.dump([sys.argv[3:], sys.stdin.read(), os.getcwd()], f)
+    json.dump([sys.argv[3:], sys.stdin.buffer.read().decode("utf-8"), os.getcwd()], f)
 print("fixture response")
 sys.exit(int(sys.argv[2]))
 '@ $capture $exitCode @args
@@ -57,8 +57,11 @@ try {
         $prompt -match 'excluded|notes.txt|untracked.txt|claude-review-test-') { throw 'Incorrect review scope' }
     $result = & $helper @options -Run
     $argv, $body, $cwd = Get-Content -Raw -LiteralPath $capture | ConvertFrom-Json
-    if ($result -ne 'fixture response' -or $body.TrimEnd() -cne $prompt.TrimEnd().ReplaceLineEndings("`n") -or $cwd -eq $repo) {
-        throw 'Incorrect CLI input, response or working directory'
+    if ($result -cne 'fixture response') { throw 'Incorrect CLI response' }
+    if ($cwd -eq $repo) { throw 'CLI launched in the worktree' }
+    # The PowerShell source uses CRLF even on Unix, where Python stdin can preserve it.
+    if ($body.TrimEnd().ReplaceLineEndings("`n") -cne $prompt.TrimEnd().ReplaceLineEndings("`n")) {
+        throw 'CLI input differs from the reviewed preview'
     }
     $tools = [array]::IndexOf($argv, '--tools')
     $deny = [array]::IndexOf($argv, '--disallowedTools')
