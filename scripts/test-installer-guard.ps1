@@ -267,7 +267,7 @@ try {
         (Get-Content -LiteralPath $installed) -cne "updated source" -or
         (Get-Content -LiteralPath $manifest) -cne "{") { throw "Lock conflict changed existing files" }
     if (-not $IsWindows) {
-        Remove-Item -LiteralPath $lock
+        Remove-Item -LiteralPath $lock -Force
         $target = Join-Path $testRoot "missing"
         Set-Content -LiteralPath $target -Value "fixture"
         New-Item -ItemType SymbolicLink -Path $lock -Target $target | Out-Null
