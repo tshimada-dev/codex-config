@@ -10,6 +10,15 @@
 # incurring cloud operations, and destructive commands must remain prompt or forbidden.
 
 prefix_rule(pattern=["git", "status"], decision="allow")
+# Match the first token after git, including chained global options. The
+# prefix language cannot inspect arbitrary --name=value or attached values.
+prefix_rule(
+    pattern=["git", ["-C", "-c", "--no-pager", "--paginate", "-p", "-P", "--bare", "--git-dir", "--work-tree", "--no-optional-locks", "--literal-pathspecs", "--no-replace-objects"]],
+    decision="prompt",
+    justification="A global Git option can redirect repository access or precede an operation requiring review.",
+    match=["git -C repo push", "git -c color.ui=false diff"],
+    not_match=["git status"],
+)
 prefix_rule(
     pattern=["npm", "run"],
     decision="prompt",
@@ -216,31 +225,21 @@ prefix_rule(
     decision="prompt",
     justification="AWS CLI commands can read or mutate cloud resources and may incur cost."
 )
+# A context or directory flag may contain an arbitrary value in the same
+# token, so review these clients regardless of argument order.
 prefix_rule(
-    pattern=["terraform", "plan"],
+    pattern=["terraform"],
     decision="prompt",
-    justification="Terraform plan can read remote state and providers; confirm workspace, backend, and target environment first."
+    justification="Check the directory, workspace, backend, providers and impact of Terraform operations.",
+    match=["terraform plan", "terraform -chdir=example apply"],
 )
 prefix_rule(
-    pattern=["terraform", "apply"],
+    pattern=["kubectl"],
     decision="prompt",
-    justification="Terraform apply mutates infrastructure and requires explicit approval."
+    justification="Check the cluster, context, namespace, credentials and operation before Kubernetes access.",
+    match=["kubectl delete pod example", "kubectl --context=example get pods"],
 )
-prefix_rule(
-    pattern=["terraform", "destroy"],
-    decision="prompt",
-    justification="Terraform destroy removes infrastructure and requires explicit approval."
-)
-prefix_rule(
-    pattern=["kubectl", "apply"],
-    decision="prompt",
-    justification="Kubernetes apply mutates cluster resources and requires explicit approval."
-)
-prefix_rule(
-    pattern=["kubectl", "delete"],
-    decision="prompt",
-    justification="Kubernetes delete removes cluster resources and requires explicit approval."
-)
+
 prefix_rule(
     pattern=["helm", "upgrade"],
     decision="prompt",

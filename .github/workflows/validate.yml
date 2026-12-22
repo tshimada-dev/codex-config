@@ -76,6 +76,18 @@ jobs:
         shell: pwsh
         run: ./skills/codex-claude-code-reviewer/scripts/test-claude-review.ps1
 
+      - name: Validate privileged script integrity offline
+        shell: pwsh
+        run: ./skills/codex-secure-ssh-doas-ops/scripts/test-verified-doas.ps1
+
+      - name: Validate offline cleanup waiter
+        shell: pwsh
+        run: ./skills/codex-clean-local-state/scripts/test_wait_and_execute.ps1
+
+      - name: Validate installer locking and path handling
+        shell: pwsh
+        run: ./scripts/test-installer-guard.ps1
+
       - name: Validate Codex local-state cleanup safety
         shell: pwsh
         run: python -m unittest -v test_cleanup_stale_codex_sessions.py

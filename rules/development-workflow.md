@@ -15,6 +15,8 @@ When sources disagree, use this order of authority:
 
 Do not resolve a material conflict by assumption. Record it and obtain the decision from the authority that owns the behavior.
 
+Check applicable instructions and existing edits. Stop discovery once the change boundary, local pattern and credible check are clear. Investigate a remaining gap with the smallest safe probe.
+
 ## Implementation Feedback
 
 Prefer a focused test-first loop when a stable test seam is deterministic, relevant to the behavior, and reasonably cheap to run:

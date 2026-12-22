@@ -1,6 +1,6 @@
 ---
 source: skills/codex-field-investigation-loop/references/investigation-state.md
-source_blob: 75f75cd68dbc62b682f37b554ce34d2206cf844a
+source_blob: e3bceba409f42d8947f41c5255f208e1fa41e42d
 canonical: false
 ---
 
@@ -18,7 +18,7 @@ bundle は LLM reliability のために text-first、human review のために s
 - investigation が repository または repository 内 file に関係する場合は repo-local path を優先する。
 - leaf directory は `YYYYMMDD-HHMM-<short-task>` と名付け、繰り返し発生する incident の durable state を分ける。
 - repo convention がない repository investigation では `docs/investigations/YYYYMMDD-HHMM-<short-task>/` を使う。
-- non-repository investigation では `$HOME/.codex/runs/<topic>/YYYYMMDD-HHMM-<short-task>/` を使う。
+- non-repository investigation では `CODEX_HOME`（既定は `~/.codex`）配下の `runs/<topic>/YYYYMMDD-HHMM-<short-task>/` を使う。
 - `STATE.md` は履歴を追記せず current snapshot を置換更新し、50行以内に保つ。
 - large raw logs は、安全な local file がある場合は貼り付けずに link する。
 - bundle file や generated workbook に secret を保存しない。

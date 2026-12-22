@@ -6,9 +6,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from cleanup_stale_codex_sessions import connect_readonly, write_new_json
 
 
 def tree_metrics(path: Path) -> dict[str, int]:
@@ -43,7 +44,7 @@ def session_metrics(path: Path, cutoff_s: float) -> dict[str, int]:
 def sqlite_metrics(path: Path) -> dict[str, int | str]:
     if not path.exists():
         return {"status": "missing"}
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+    connection = connect_readonly(path)
     try:
         page_size = connection.execute("PRAGMA page_size").fetchone()[0]
         page_count = connection.execute("PRAGMA page_count").fetchone()[0]
@@ -93,8 +94,7 @@ def main() -> int:
     }
     serialized = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     if args.output:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(serialized, encoding="utf-8")
+        write_new_json(args.output, report)
     print(serialized, end="")
     return 0
 

@@ -10,7 +10,7 @@ The bundle is text-first for LLM reliability and spreadsheet-friendly for human 
 - Prefer a repo-local path when the investigation concerns a repository or files in a repository.
 - Name the bundle directory `YYYYMMDD-HHMM-<short-task>` so repeated incidents have separate durable state.
 - Use `docs/investigations/YYYYMMDD-HHMM-<short-task>/` for repository investigations when there is no repo convention.
-- Use `$HOME/.codex/runs/<topic>/YYYYMMDD-HHMM-<short-task>/` for non-repository investigations.
+- Use `runs/<topic>/YYYYMMDD-HHMM-<short-task>/` under `CODEX_HOME` (default `~/.codex`) for non-repository investigations.
 - Replace the current snapshot in `STATE.md` instead of appending history, and keep it at or below 50 lines.
 - Link to large raw logs instead of pasting them when safe local files exist.
 - Never store secrets in any bundle file or generated workbook.

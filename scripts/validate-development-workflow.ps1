@@ -231,8 +231,8 @@ if ($null -ne $runTemplate) {
     if (-not $runTemplate.Contains("## Skills Used")) {
         Add-ValidationError "templates/agent-run.md: missing Skills Used section"
     }
-    if ($runTemplate -notmatch '(?m)^\|\s*Skill\s*\|\s*Purpose\s*\|\s*Observable effect\s*\|\s*Evidence\s*\|\s*$') {
-        Add-ValidationError "templates/agent-run.md: missing parseable Skills Used table"
+    if ($longRunningContent -notmatch '(?m)^\|\s*Skill\s*\|\s*Purpose\s*\|\s*Observable effect\s*\|\s*Evidence\s*\|\s*$') {
+        Add-ValidationError "rules/long-running-workflow.md: missing audit table example"
     }
 }
 

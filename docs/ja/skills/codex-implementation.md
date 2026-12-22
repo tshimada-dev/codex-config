@@ -1,6 +1,6 @@
 ---
 source: skills/codex-implementation/SKILL.md
-source_blob: 4bc896780d70c0bbca68352c8c112ea3bb227197
+source_blob: 5c90f701644419cbc4cb30f2991674664a1023ab
 canonical: false
 ---
 
@@ -10,35 +10,8 @@ canonical: false
 
 ## 目的
 
-ユーザー作業を保護しながら、信頼できる evidence とともに要求された repository behavior を提供する。
+共通の開発ルールに従い、恒久的な変更を担当する。既知の範囲、適用中の指示、有効な検証結果を再利用する。明確な変更なら、期待動作と確認方法を一つずつ決めて進める。
 
-## 共通開発契約
-
-`rules/development-workflow.md` に従い、編集前に期待結果、non-goals/constraints、acceptance criteria、evidence、未解決の authority conflict を確認する。
-
-小さく明確な変更は、期待結果と確認方法を1行にまとめて進める。把握済みの指示や有効な証拠を再利用し、要件が曖昧な場合や共通仕様・高リスクの変更では計画と検証を広げる。作業ノートの判断を確認し、既存の型・関数・慣習を優先する。最後に不要な差分やデバッグ出力の混入を確認する。
-
-## Composition
-
-- 不慣れな code では `codex-repo-scout` の後に使う。
-- bug では `codex-debug-discipline` が reproduction または code-path finding を出した後に使う。
-- UI changes では final delivery 前に `codex-ui-quality-gate` を実行する。
-
-## Implementation Contract
-
-- behavior を変更する前に、expected outcome、constraints、適用する acceptance criteria、named evidence を確認する。
-- repository の relevant checks を発見する。stable、deterministic、low-cost な seam がある場合は focused fail-first check を優先し、ない場合は理由と最小の信頼できる代替手段を編集前に記録する。
-- repository conventions に従い、既存の user work を保護しながら、scope 内で architecture 上一貫した最小の変更を行う。
-- focused evidence を先に実行し、影響を受ける contract に応じて verification を広げる。local substitute と CI-equivalent evidence を区別する。
-- material deviations、未解決の競合、実行できない checks、変更が原因ではない failures を記録し、暗黙に成功として扱わない。
-- changed files、acceptance criteria と evidence の対応、実行した checks、residual risk を報告する。
-
-## Safety Boundaries
-
-- 共通契約の authority、repository trust、worktree preservation、cross-shell safety の規則に従う。
-- 無関係な user changes を overwrite または package せず、無関係な refactor に拡大せず、generated/debug churn を diff に残さない。
-- disposable reproduction または rehearsal files は、合意した temporary/project directory 内に置く。
-
-## Subagent Implementation
-
-各 bounded worker assignment には、exact write scope、完了済み dependencies、acceptance criteria、tests/checks を渡す。worker に他者の編集を revert/overwrite しないよう伝える。worker は changed files、tests run、assumptions、unresolved issues を報告する。parent は integration、conflict resolution、final verification、release reporting を保持する。
+- 境界が不明な場合だけ `codex-repo-scout` を使う。原因不明なら `codex-debug-discipline` を使い、原因が既知なら不具合の経路を直接確かめる。
+- 可能なら修正前に対象を絞った検証を行い、想定した理由で失敗することを確かめる。難しければ理由と代わりの検証方法を示す。近くの実装に合わせ、影響先も確認する。
+- 変更後の動作を再確認する。UIなら `codex-ui-quality-gate` を使う。最終差分に無関係な変更や調査用コードが残っていないか点検し、各成果の根拠と重要な未確認点を報告する。

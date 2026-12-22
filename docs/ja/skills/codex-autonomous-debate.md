@@ -1,6 +1,6 @@
 ---
 source: skills/codex-autonomous-debate/SKILL.md
-source_blob: 981dd92c625dfe7075277862dbf3a56c2099165a
+source_blob: 088118e83145173540cd7c4cc8ae4aec4db27608
 canonical: false
 ---
 
@@ -66,7 +66,7 @@ controllerが `PHASE_SPEAKERS` と次のeligible actionを管理する。`OPENIN
 
 各陣営につき `fork_turns="none"` の `spawn_agent` を1つ使い、因果・測定・一般化が主要争点の場合だけ投票権のない方法論監査役を追加する。監査役は結論を勧告せず、Evidence→Claimの推論linkだけを監査する。全員へ固定した命題契約、同一Evidence CardsとLinks、陣営と役割、立証責任、Claim Ledger規則、phase形式を渡す。各phaseの開始メッセージには、そのphase用の正確なfenced response templateとcontrollerが返したeligible actionを転載する。
 
-参加者はreadiness送信後に初回turnを終了し、controllerが自分を `next_actor` として返した場合だけ実質発言を `<CAMP> <PHASE>` で始める。発言は親だけへ送り、peerやsuccessorを直接起動しない。親は原文を保存し、明示fieldだけを安定した `event_id` を持つstructured action envelopeへ写してcontrollerへ送る。受理された公開発言だけを原文のまま全員へ共有し、返された次actorだけを `followup_task` で起動する。
+参加者はreadiness送信後に初回turnを終了し、controllerが自分を `next_actor` として返した場合だけ実質発言を `<CAMP> <PHASE>` で始める。発言は親だけへ送り、peerやsuccessorを直接起動しない。親は原文を保存し、明示fieldだけを安定した `event_id` を持つstructured action envelopeへ写す。非公開の決議案は下記の提出前照合を終えてからcontrollerへ送る。受理された公開発言だけを原文のまま全員へ共有し、返された次actorだけを `followup_task` で起動する。
 
 controller stateはaccepted/rejected receiptごとに保存する。再開時はserialized stateを読み、そこにあるphase、ledger、confirmation、`next_actor`、`next_action`から続行する。transcript proseから手続き状態を再構成しない。
 
@@ -112,6 +112,12 @@ controllerは提出元をprivate stateだけへ記録し、候補には内容か
 親は60秒以下の `wait_agent` で応答を監視し、controllerへのtransportだけを担当する。証拠モード違反、逸脱、未訂正の誤読、立証責任放棄、反復、危険、手続き違反の場合だけ全員を `PAUSE` し、一度の `CORRECT` を要求して再開する。参加者の主張を親が書き換えない。
 
 ユーザー中止時はcontrollerへ `CANCEL` を送り全員へ `STOP`。最初の実質発言前のagent failureだけ一度置換でき、その後はcontrollerへ `FAILURE` を送り `INCOMPLETE` とする。message deliveryが曖昧なら同じenvelopeと `event_id` を一度だけ再送し、二重commitを防ぐ。再失敗時は停止する。emergency safeguard作動時は最後のaccepted stateを凍結し、既に形式的deadlockが確定している場合だけ `TRUE_DEADLOCK`、それ以外は `INCOMPLETE` とする。
+
+## 決議案を送る前の判定規則の照合
+
+各陣営は判断条件、証拠、証拠不足や同点時の既定の判定、固定選択肢を示す。親は非公開案を受け取った後、`RESOLUTION_CANDIDATE` をcontrollerに送る前に、理由が判定規則と選択肢に整合するか確認する。controllerは形式を検査する。
+
+矛盾があれば次の陣営に進まず、現在の提出者だけに矛盾点を指摘し、一度だけ非公開で `CORRECT` を求める。他の候補や望む票を示さない。初稿と訂正を非公開で記録し、一致した案だけを送る。未提出や矛盾が続く場合は親が `FAILURE` を送り、全員を停止し `INCOMPLETE` と報告する。親が選択を書き換えたり確定後に処理を巻き戻したりしない。終了後に発覚した矛盾は結果と併記し、規則を満たしたとは断定しない。
 
 ## 報告とHTML
 

@@ -1,3 +1,4 @@
+#requires -Version 7.0
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [string]$CodexHome,
@@ -42,6 +43,8 @@ if ($Backup -and -not ($Overwrite -or $Prune -or $InstallConfig)) {
 $script:CopiedFileCount = 0
 $script:OverwrittenFileCount = 0
 $script:UnchangedFileCount = 0
+$script:UnchangedPaths = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+$script:CheckoutEol = @{}
 $script:BackedUpFileCount = 0
 $script:PrunedFileCount = 0
 $script:ConfigAddedKeyCount = 0
@@ -53,6 +56,8 @@ $script:ConfigProfileUnchangedCount = 0
 
 $ManifestRelativePath = ".codex-config-managed-files"
 $ManifestVersion = 1
+$CodexHome = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($CodexHome)
+$lockPath = Join-Path $CodexHome ".codex-config-install.lock"
 
 function Invoke-Git {
     param(
@@ -68,6 +73,28 @@ function Invoke-Git {
     return $output
 }
 
+function Get-InstallerSourceCommit {
+    # -C alone does not override a caller's repository, index or pathspec settings.
+    foreach ($name in @(
+        "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS", "GIT_NAMESPACE"
+    )) {
+        if ($null -ne [Environment]::GetEnvironmentVariable($name)) {
+            throw "Refusing installer Git override: $name"
+        }
+    }
+    $identity = @(Invoke-Git -Arguments @("rev-parse", "--is-inside-work-tree", "--show-prefix", "--verify", "HEAD"))
+    if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot ".git")) -or
+        $identity.Count -ne 3 -or $identity[0] -cne "true" -or $identity[1] -or
+        $identity[2] -cnotmatch '\A[0-9a-f]{40}(?:[0-9a-f]{24})?\z') {
+        throw "Expected a Git worktree rooted at $RepoRoot"
+    }
+    $sparse = Invoke-Git -Arguments @("config", "--type=bool", "--default=false", "--get", "core.sparseCheckout")
+    if ($sparse -cne "false") { throw "Refusing to install from a sparse checkout" }
+    return $identity[2]
+}
+
 function Join-ManagedPath {
     param(
         [Parameter(Mandatory = $true)]
@@ -80,31 +107,103 @@ function Join-ManagedPath {
     return Join-Path $Root ($RelativePath -replace "/", [System.IO.Path]::DirectorySeparatorChar)
 }
 
-function Get-ManagedRelativeFiles {
-    $files = Invoke-Git -Arguments @(
-        "ls-files",
-        "--",
-        "AGENTS.md",
-        "rules",
-        "templates",
-        "skills/codex-*"
-    )
-
-    return $files |
-        Where-Object {
-            $_ -and (Test-Path -LiteralPath (Join-Path $RepoRoot ($_ -replace "/", [System.IO.Path]::DirectorySeparatorChar)) -PathType Leaf)
-        } |
-        Sort-Object
+function Assert-ManagedPath {
+    param($Path, [switch]$Profile)
+    $scope = if ($Profile) { '\Aconfig/profiles/[^/]+\.config\.toml\z' }
+             else { '\A(?:AGENTS\.md|(?:rules|templates|skills/codex-[a-z0-9-]+)/.+)\z' }
+    if ($Path -isnot [string] -or $Path -cnotmatch $scope -or
+        $Path -match '[\\:*?"<>|\x00-\x1f]|//|/$|(^|/)\.git(/|$)|[. ](/|$)|~[0-9]+(\.|/|$)' -or
+        $Path -match '(^|/)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|/|$)') {
+        throw "Invalid managed path: $Path"
+    }
+    # Screen credential filenames before Git opens files for line ending detection.
+    $sensitive = '(^|[._#-])(o?auth2?|authrc|authentication|authorization|credentials?|secrets?|passwords?|passwd|cookies?|(?:access|refresh|bearer|session|id)?[_-]?tokens?|' +
+        '(client|app)[_-]?secrets?|api[_-]?key|private[_-]?key|id_(rsa|dsa|ecdsa|ed25519)|netrc|npmrc|pypirc)' +
+        '(\.(json|ya?ml|toml|txt|ini|csv|sqlite3?|db))?(\.(bak|old))?[~#]?$|\.(pem|key|p12|pfx|ppk)($|[.~#])'
+    if ($Path -match '(^|/)\.env|\.env($|[^a-z0-9])' -or [IO.Path]::GetFileName($Path) -match $sensitive) {
+        throw "Refusing sensitive managed path: $Path"
+    }
 }
 
-function Get-ConfigProfileRelativeFiles {
-    $files = Invoke-Git -Arguments @(
-        "ls-files",
-        "--",
-        "config/profiles/*.config.toml"
-    )
+function Assert-InstallPath {
+    param([string]$Path, [switch]$Directory)
+    # Inspect parents before touching their children, including the home itself.
+    $full = [IO.Path]::GetFullPath($Path)
+    $current = [IO.Path]::GetPathRoot($full)
+    foreach ($part in $full.Substring($current.Length).Split([IO.Path]::DirectorySeparatorChar, [StringSplitOptions]::RemoveEmptyEntries)) {
+        $current = [IO.Path]::Combine($current, $part)
+        $attributes = [IO.FileInfo]::new($current).Attributes
+        if ($attributes -eq -1) { return }
+        if ($attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Refusing linked path: $current" }
+        if ($current -ne $full -or $Directory) {
+            if (-not ($attributes -band [IO.FileAttributes]::Directory)) { throw "Expected directory: $current" }
+        }
+        elseif (($attributes -band [IO.FileAttributes]::Directory) -or (Get-Item -LiteralPath $current -Force).LinkType) {
+            throw "Refusing directory or linked file: $current"
+        }
+    }
+}
 
-    return $files | Where-Object { $_ } | Sort-Object
+function Invoke-GitFileList {
+    param([string[]]$Arguments, [switch]$Literal)
+
+    # PowerShell's native pipeline splits lines and uses the console encoding.
+    # Keep Git's NUL boundaries and reject invalid UTF-8 before considering prune.
+    $start = [Diagnostics.ProcessStartInfo]::new("git")
+    $start.WorkingDirectory = $RepoRoot
+    $start.UseShellExecute = $false
+    $start.RedirectStandardOutput = $true
+    $start.StandardOutputEncoding = [Text.UTF8Encoding]::new($false, $true)
+    if ($Literal) { $start.ArgumentList.Add("--literal-pathspecs") }
+    foreach ($argument in @("ls-files", "-z") + $Arguments) {
+        $start.ArgumentList.Add($argument)
+    }
+    $gitProcess = [Diagnostics.Process]::Start($start)
+    try {
+        $output = $gitProcess.StandardOutput.ReadToEnd()
+        $gitProcess.WaitForExit()
+        if ($gitProcess.ExitCode -ne 0 -or ($output -and -not $output.EndsWith([char]0))) {
+            throw "git ls-files -z failed or returned an incomplete file list"
+        }
+        return $output.Split([char]0, [StringSplitOptions]::RemoveEmptyEntries)
+    }
+    finally {
+        $gitProcess.Dispose()
+    }
+}
+
+function Get-GitTrackedFiles {
+    param([switch]$Profile)
+    $roots = if ($Profile) { "config/profiles/*.config.toml" } else { @("AGENTS.md", "rules", "templates", "skills/codex-*") }
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in Invoke-GitFileList -Arguments (@("-t", "--stage", "--") + $roots)) {
+        $metadata, $path = $entry -split "\t", 2
+        if ($metadata -cnotmatch '\AH 100(?:644|755) [0-9a-f]{40}(?:[0-9a-f]{24})? 0\z') {
+            throw "Refusing sparse, unmerged or unsupported Git index entry"
+        }
+        Assert-ManagedPath $path -Profile:$Profile
+        if (-not $seen.Add($path.Normalize())) { throw "Duplicate or aliased Git path: $path" }
+        $source = Join-ManagedPath -Root $RepoRoot -RelativePath $path
+        Assert-InstallPath $source
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+            throw "Refusing to install with missing tracked source: $path"
+        }
+        $path
+    }
+}
+
+function Read-CheckoutEol {
+    # --eol opens worktree files. Pass only literal paths already screened above.
+    for ($i = 0; $i -lt $managedRelativeFiles.Count; $i += 64) {
+        $last = [Math]::Min($i + 63, $managedRelativeFiles.Count - 1)
+        $batch = $managedRelativeFiles[$i..$last]
+        foreach ($entry in Invoke-GitFileList -Literal -Arguments (@("--eol", "--") + $batch)) {
+            $eol, $path = $entry -split "\t", 2
+            if ($eol -cmatch ' w/(lf|crlf|mixed) +attr/[^\t]*eol=(lf|crlf) *$' -and $Matches[1] -cne $Matches[2]) {
+                $script:CheckoutEol[$path] = $Matches[2]
+            }
+        }
+    }
 }
 
 function Get-SourceRepository {
@@ -116,10 +215,6 @@ function Get-SourceRepository {
     return $null
 }
 
-function Get-SourceCommit {
-    return (Invoke-Git -Arguments @("rev-parse", "HEAD") | Select-Object -First 1)
-}
-
 function Get-ManifestPath {
     return Join-ManagedPath -Root $CodexHome -RelativePath $ManifestRelativePath
 }
@@ -127,24 +222,61 @@ function Get-ManifestPath {
 function Read-ManagedManifest {
     $manifestPath = Get-ManifestPath
     if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
-        return @()
+        return @{ managed_files = @() }
     }
 
     $content = Get-Content -LiteralPath $manifestPath -Raw
     if (-not $content) {
-        return @()
+        return @{ managed_files = @() }
     }
 
     if ($content.TrimStart().StartsWith("{")) {
-        $manifest = $content | ConvertFrom-Json
-        if ($manifest.managed_files) {
-            return @($manifest.managed_files | Where-Object { $_ } | Sort-Object)
+        $previous = $content | ConvertFrom-Json -AsHashtable
+        if ($previous.schema_version -ne 1 -or $previous.managed_files -isnot [array]) {
+            throw "Invalid managed manifest"
         }
-
-        return @()
+        return $previous
     }
 
-    return @($content -split "\r?\n" | Where-Object { $_ } | Sort-Object)
+    return @{ managed_files = @($content -split "\r?\n" | Where-Object { $_ }) }
+}
+
+function Copy-UnchangedPromotionRecords {
+    param([Collections.IDictionary]$Previous, [Collections.IDictionary]$Current)
+
+    # The digest identifies the approved old Skill, not the newly installed files.
+    # Carry it forward only for an unchanged installation of the same Git tree.
+    if ($Previous.skill_snapshots -isnot [Collections.IDictionary]) { return }
+    $snapshots = @{}
+    $commits = @{}
+    foreach ($name in $Previous.skill_snapshots.Keys) {
+        $digest = $Previous.skill_snapshots[$name]
+        $commit = $Previous.source_commit
+        if ($Previous.skill_commits -is [Collections.IDictionary] -and $Previous.skill_commits.Contains($name)) {
+            $commit = $Previous.skill_commits[$name]
+        }
+        if ($name -cnotmatch '\Acodex-[a-z0-9-]+\z' -or $digest -isnot [string] -or
+            $digest -cnotmatch '\A[0-9a-f]{64}\z' -or $commit -isnot [string] -or
+            $commit -cnotmatch '\A[0-9a-f]{40}(?:[0-9a-f]{24})?\z') { continue }
+
+        $prefix = "skills/$name/"
+        $old = [string[]]@($Previous.managed_files | Where-Object { $_ -clike "$prefix*" })
+        $paths = [string[]]@($Current.managed_files | Where-Object { $_ -clike "$prefix*" })
+        $all = [Collections.Generic.HashSet[string]]::new($paths, [StringComparer]::Ordinal)
+        if (-not $all.Contains("${prefix}SKILL.md") -or -not $all.SetEquals($old) -or
+            -not $all.IsSubsetOf($script:UnchangedPaths)) { continue }
+
+        # An edited checkout and destination can have identical bytes but no
+        # longer correspond to the promoted commit.
+        & git --no-replace-objects -C $RepoRoot diff --quiet --no-ext-diff --no-textconv $commit -- $prefix
+        if ($LASTEXITCODE -ne 0) { continue }
+        $snapshots[$name] = $digest
+        $commits[$name] = $commit
+    }
+    if ($snapshots.Count) {
+        $Current.skill_snapshots = $snapshots
+        $Current.skill_commits = $commits
+    }
 }
 
 function Write-ManagedManifest {
@@ -164,15 +296,19 @@ function Write-ManagedManifest {
     $manifest = [ordered]@{
         schema_version = $ManifestVersion
         tool = "codex-config install.ps1"
-        source_repo = Get-SourceRepository
-        source_commit = Get-SourceCommit
+        source_repo = $sourceRepository
+        source_commit = $sourceCommit
         installed_at = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
         managed_files = @($RelativePaths | Sort-Object)
     }
+    Copy-UnchangedPromotionRecords -Previous $previousManifest -Current $manifest
     $json = $manifest | ConvertTo-Json -Depth 4
 
     if ($PSCmdlet.ShouldProcess($manifestPath, "Write managed file manifest")) {
         Set-Content -LiteralPath $manifestPath -Value $json -Encoding utf8
+        if ([IO.File]::ReadAllText($manifestPath).TrimEnd() -cne $json) {
+            throw "Managed manifest verification failed: $manifestPath"
+        }
     }
 }
 
@@ -335,13 +471,29 @@ function Copy-ManagedFile {
         throw "Missing source file: $source"
     }
 
+    # Convert line endings only, without running filters or recoding bytes.
+    $normalized = $null
+    if ($script:CheckoutEol.ContainsKey($RelativePath)) {
+        $encoding = [Text.Encoding]::GetEncoding(28591) # one-to-one byte mapping
+        $raw = $encoding.GetString([IO.File]::ReadAllBytes($source))
+        if (-not $raw.Contains([char]0)) {
+            $text = $raw.Replace("`r`n", "`n")
+            if ($script:CheckoutEol[$RelativePath] -eq "crlf") { $text = $text.Replace("`n", "`r`n") }
+            $normalized = $encoding.GetBytes($text)
+        }
+    }
+
     if ($destinationExists) {
         if (-not (Test-Path -LiteralPath $destination -PathType Leaf)) {
             throw "Destination exists and is not a file: $destination"
         }
 
-        if (Test-SameFileContent -Left $source -Right $destination) {
+        # Older installs copied raw worktree bytes. Both representations are valid.
+        $same = (Test-SameFileContent -Left $source -Right $destination) -or
+            ($null -ne $normalized -and [Linq.Enumerable]::SequenceEqual($normalized, [IO.File]::ReadAllBytes($destination)))
+        if ($same) {
             $script:UnchangedFileCount++
+            [void]$script:UnchangedPaths.Add($RelativePath)
             Write-Host "Unchanged: $RelativePath"
             return
         }
@@ -376,6 +528,7 @@ function Copy-ManagedFile {
     $action = if ($destinationExists) { "Overwrite with $source" } else { "Copy from $source" }
     if ($PSCmdlet.ShouldProcess($destination, $action)) {
         Copy-Item -LiteralPath $source -Destination $destination -Force
+        if ($null -ne $normalized) { [IO.File]::WriteAllBytes($destination, $normalized) }
         if ($destinationExists) {
             $script:OverwrittenFileCount++
         }
@@ -414,48 +567,44 @@ function Backup-ManagedFile {
     }
 }
 
+function Get-PruneCandidates {
+    # Validate the complete plan before a single backup, deletion or copy.
+    $current = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($path in $managedRelativeFiles) {
+        $current.Add($path.Normalize(), $path)
+        $destination = Join-ManagedPath $CodexHome $path
+        Assert-InstallPath $destination
+        if ($Backup) { Assert-InstallPath (Join-ManagedPath $backupRoot $path) }
+    }
+    if ($InstallConfig) {
+        foreach ($path in @("config.toml") + $configProfileRelativeFiles) {
+            $leaf = [IO.Path]::GetFileName($path)
+            Assert-InstallPath (Join-Path $CodexHome $leaf)
+            if ($Backup) { Assert-InstallPath (Join-Path $backupRoot $leaf) }
+        }
+    }
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($path in $previousManifest.managed_files) {
+        Assert-ManagedPath $path
+        $key = $path.Normalize()
+        if (-not $seen.Add($key)) { throw "Duplicate or aliased managed path: $path" }
+        if ($current.ContainsKey($key)) {
+            if (-not $path.Equals($current[$key], [StringComparison]::Ordinal)) { throw "Refusing managed path alias: $path" }
+            continue
+        }
+        if (-not $Prune) { continue }
+        $destination = Join-ManagedPath $CodexHome $path
+        Assert-InstallPath $destination
+        if (-not (Test-Path -LiteralPath $destination -PathType Leaf)) { continue }
+        if ($Backup) { Assert-InstallPath (Join-ManagedPath $backupRoot $path) }
+        $path
+    }
+}
+
 function Remove-PrunedManagedFiles {
-    param(
-        [string[]]$PreviousRelativePaths,
-
-        [string[]]$CurrentRelativePaths,
-
-        [string]$BackupRoot
-    )
-
-    if (-not $Prune) {
-        return
-    }
-
-    $current = New-Object "System.Collections.Generic.HashSet[string]" ([StringComparer]::Ordinal)
-    foreach ($relativePath in $CurrentRelativePaths) {
-        [void]$current.Add($relativePath)
-    }
-
-    $codexHomeFullPath = [System.IO.Path]::GetFullPath($CodexHome).TrimEnd(
-        [System.IO.Path]::DirectorySeparatorChar,
-        [System.IO.Path]::AltDirectorySeparatorChar
-    )
-    $codexHomePrefix = $codexHomeFullPath + [System.IO.Path]::DirectorySeparatorChar
-    foreach ($relativePath in ($PreviousRelativePaths | Sort-Object -Unique)) {
-        if ($current.Contains($relativePath)) {
-            continue
-        }
-
-        $destination = Join-ManagedPath -Root $CodexHome -RelativePath $relativePath
-        $destinationFullPath = [System.IO.Path]::GetFullPath($destination)
-        if ($destinationFullPath -ne $codexHomeFullPath -and -not $destinationFullPath.StartsWith($codexHomePrefix, [StringComparison]::OrdinalIgnoreCase)) {
-            throw "Refusing to prune path outside Codex home: $destination"
-        }
-
-        if (-not (Test-Path -LiteralPath $destination)) {
-            continue
-        }
-
-        if (-not (Test-Path -LiteralPath $destination -PathType Leaf)) {
-            throw "Refusing to prune managed path that is not a file: $destination"
-        }
-
+    param([string[]]$Paths, [string]$BackupRoot)
+    foreach ($relativePath in $Paths) {
+        $destination = Join-ManagedPath $CodexHome $relativePath
         Backup-ManagedFile -Source $destination -RelativePath $relativePath -BackupRoot $BackupRoot
 
         if ($PSCmdlet.ShouldProcess($destination, "Prune previously managed file no longer tracked")) {
@@ -594,7 +743,7 @@ function Copy-ConfigProfileFiles {
         return
     }
 
-    foreach ($relativePath in Get-ConfigProfileRelativeFiles) {
+    foreach ($relativePath in $configProfileRelativeFiles) {
         $source = Join-ManagedPath -Root $RepoRoot -RelativePath $relativePath
         $profileName = Split-Path -Leaf $source
         $destination = Join-Path $CodexHome $profileName
@@ -632,31 +781,82 @@ function Copy-ConfigProfileFiles {
     }
 }
 
-$managedRelativeFiles = @(Get-ManagedRelativeFiles)
-$previousManagedRelativeFiles = @(Read-ManagedManifest)
+# Complete source preflight before creating even the destination or its lock.
+$sourceCommit = Get-InstallerSourceCommit
+$sourceRepository = Get-SourceRepository
+$managedRelativeFiles = @(Get-GitTrackedFiles | Sort-Object)
+if ($managedRelativeFiles.Count -eq 0) {
+    throw "Refusing to install with an empty managed file list"
+}
+if ($InstallConfig) {
+    Assert-InstallPath (Join-Path $RepoRoot "config/config.base.toml")
+    $configProfileRelativeFiles = @(Get-GitTrackedFiles -Profile | Sort-Object)
+}
+Read-CheckoutEol
 
+Assert-InstallPath $CodexHome -Directory
 if (-not (Test-Path -LiteralPath $CodexHome)) {
     if ($PSCmdlet.ShouldProcess($CodexHome, "Create Codex home")) {
         New-Item -ItemType Directory -Path $CodexHome -Force | Out-Null
     }
+    elseif (-not $WhatIfPreference) {
+        return
+    }
 }
 
-$backupRoot = $null
-if ($Backup) {
-    $timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
-    $backupRoot = "${CodexHome}.backup-$timestamp"
+# Shared with audit_skill_promotion.py. Never reclaim existing locks, including
+# dangling links. A preview only checks the directory entry and takes no lock.
+$lockStream = $null
+try {
+    if ($WhatIfPreference) {
+        if ([IO.Directory]::Exists($CodexHome) -and
+            [IO.Directory]::GetFileSystemEntries($CodexHome, [IO.Path]::GetFileName($lockPath)).Length -gt 0) {
+            throw "Installer lock exists: $lockPath"
+        }
+    }
+    else {
+        $owner = [Guid]::NewGuid().ToString("N")
+        try {
+            $lockStream = [IO.File]::Open($lockPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+        }
+        catch {
+            throw "Cannot acquire installer lock at $lockPath. $($_.Exception.Message)"
+        }
+        $bytes = [Text.Encoding]::ASCII.GetBytes($owner)
+        $lockStream.Write($bytes, 0, $bytes.Length)
+        $lockStream.Flush()
+    }
+
+    Assert-InstallPath (Get-ManifestPath)
+    $previousManifest = Read-ManagedManifest
+    $backupRoot = $null
+    if ($Backup) {
+        $timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
+        $backupRoot = "${CodexHome}.backup-$timestamp"
+    }
+
+    $prunePaths = @(Get-PruneCandidates)
+    Remove-PrunedManagedFiles -Paths $prunePaths -BackupRoot $backupRoot
+
+    foreach ($relativePath in $managedRelativeFiles) {
+        Copy-ManagedFile -RelativePath $relativePath -BackupRoot $backupRoot
+    }
+
+    Merge-BaseConfig -BackupRoot $backupRoot
+    Copy-ConfigProfileFiles -BackupRoot $backupRoot
+    Write-ManagedManifest -RelativePaths $managedRelativeFiles
 }
-
-Remove-PrunedManagedFiles -PreviousRelativePaths $previousManagedRelativeFiles -CurrentRelativePaths $managedRelativeFiles -BackupRoot $backupRoot
-
-foreach ($relativePath in $managedRelativeFiles) {
-    Copy-ManagedFile -RelativePath $relativePath -BackupRoot $backupRoot
+finally {
+    if ($null -ne $lockStream) {
+        $lockStream.Dispose()
+        $lockInfo = [IO.FileInfo]::new($lockPath)
+        if (-not $lockInfo.Exists -or ($lockInfo.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            $lockInfo.Length -ne $owner.Length -or [IO.File]::ReadAllText($lockPath) -cne $owner) {
+            throw "Installer lock ownership changed, refusing to remove: $lockPath"
+        }
+        [IO.File]::Delete($lockPath)
+    }
 }
-
-Merge-BaseConfig -BackupRoot $backupRoot
-Copy-ConfigProfileFiles -BackupRoot $backupRoot
-
-Write-ManagedManifest -RelativePaths $managedRelativeFiles
 
 if ($WhatIfPreference) {
     Write-Host "WhatIf completed for Codex config install to $CodexHome"

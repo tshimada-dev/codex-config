@@ -14,19 +14,17 @@ Phase: `intake | scouting | planning | debugging | implementation | verification
 
 ## Expected Outcome and Evidence
 
-<Outcome and check, or use a row per criterion for complex work>
+<Outcome and check, or a table headed ID | Acceptance criterion | Evidence | Status for complex work>
 
 ## Skills Used
 
-| Skill | Purpose | Observable effect | Evidence |
-| --- | --- | --- | --- |
-| `<skill-name>` | <Why> | <What changed> | <Check or artifact> |
+- <skill-name>: <Effect and evidence, or use "- None">
 
 ## Verification
 
-- Test: <Command or probe, result, tested revision and relevant omissions>
+- Required: pending | <Command or probe> | <Revision or change set>
 - Readiness: `not-ready`
-- Residual risk or skipped optional evidence: <Risk and owner or none>
+- Residual risk or skipped optional evidence: none
 
 ## Current State
 

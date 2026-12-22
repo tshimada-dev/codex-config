@@ -1,6 +1,6 @@
 ---
 source: skills/codex-secure-ssh-doas-ops/SKILL.md
-source_blob: 1b10a99391fccfb3d1073af410793f53f18ba53c
+source_blob: 4a4171834917fa60336bd67d30f090603c9b3c1f
 canonical: false
 ---
 
@@ -29,6 +29,8 @@ SSH transport の自動化と privileged authentication を分離する。passwo
 
 SSH login と privilege elevation を別々に診断する。
 
+`-i` だけでは認証に使った鍵を特定できない。特定の鍵が承認条件なら、接続確認、doas の確認、実行、監視のすべてで同じ `-i` と `-o IdentitiesOnly=yes -o PreferredAuthentications=publickey -o ControlPath=none` を使う。実効設定に別の鍵や証明書が含まれる場合は、ホスト鍵検証と経路を維持した承認済みの専用設定を使い、指定鍵だけに限定できなければ停止する。
+
 最初に noninteractive SSH を確認する。
 
 ```powershell
@@ -47,11 +49,13 @@ ssh -i "<private-key-path>" `
 
 prompt を出さずに doas を probe する。
 
+まず接続先とログイン環境を確認する。`/usr/bin/doas`、`/usr/bin/env`、`/bin/sh` の実体と親ディレクトリがroot所有で、信頼できないユーザーに書き換えられず、不明な起動処理がないことを確認する。確証がなければ認証前に停止する。以下の確認と起動には同じ絶対パスを用いる。存在しない場合にPATH検索で代用しない。
+
 ```powershell
 ssh -tt -i "<private-key-path>" `
   -o BatchMode=yes `
   -o StrictHostKeyChecking=yes `
-  <user>@<host> "doas -n true"
+  <user>@<host> "/usr/bin/doas -n /bin/true"
 ```
 
 結果の解釈:
@@ -75,7 +79,7 @@ Get-Content "<public-key-path>" |
 
 SSH password は user が local prompt に入力する。agent は password を見ない。その後、`BatchMode=yes` probe を再実行する。
 
-public key の永続登録が承認されない場合は、credential workaround を考案しない。最終的な interactive SSH command を user 自身に実行してもらう。
+既存の承認済み鍵が使えず、鍵登録の承認もない場合や、BatchModeの確認に失敗する場合は停止する。別経路で接続を確認できるまで起動や監視へ進まない。
 
 ## 3. 透明性のある one-shot privileged script を作る
 
@@ -90,7 +94,7 @@ script は以下を満たすこと。
 - target が対応する場合は、永続化前に安全に stage する。
 - user が明示的に承認しない限り、危険な capability は無効のままにする。
 - integrated result を verify する。
-- すべての必須 step が成功した後だけ success marker を書く。
+- 必須の確認に失敗したら非ゼロで終了する。成功の目印は起動側だけが作成する。
 
 例:
 
@@ -99,8 +103,6 @@ script は以下を満たすこと。
 set -eu
 
 umask 077
-SUCCESS_MARKER='<verified-private-run-dir>/success'
-[ ! -e "$SUCCESS_MARKER" ] && [ ! -L "$SUCCESS_MARKER" ] || exit 1
 
 [ "$(hostname)" = "<expected-hostname>" ]
 [ -f "<required-file>" ]
@@ -108,27 +110,32 @@ SUCCESS_MARKER='<verified-private-run-dir>/success'
 # Authorized install or maintenance steps go here.
 
 <service-status-check>
-date -Is > "$SUCCESS_MARKER"
-echo "Deployment completed"
 ```
 
-task-specific script は `apply_patch` で作り、local で syntax を validate し、SHA-256 hash を記録する。unprivileged SSH user として mode 0700 の dedicated staging directory に upload し、起動前に remote hash を照合する。multi-user host では、誰でも書き込める `/tmp` script を root として実行しない。script に password や secret を埋め込まない。
+秘密を含まないUTF-8（BOMなし、LF改行）のスクリプト全体を確認し、構文とSHA-256を起動前に独立して記録する。PowerShell 7.3以降で[コマンド作成ツール](../../../skills/codex-secure-ssh-doas-ops/scripts/new-verified-doas-command.ps1)を使う。引数として公開できる短いスクリプト専用で、Base64は誰でも復元できる。認証情報、非公開設定、機密の出力、未検証で差し替え可能な依存物を含めない。条件を満たせない場合やdoasで禁止されている場合は停止し、管理者が用意した同等の検証付き実行手段を別途承認の上で使う。権限を緩めたり一般ユーザーが書き換えられるファイルを直接実行したりしない。
+
+`/run` とその親がroot所有で一般ユーザーに書き込み不可、リンクなしであること、doasの実行先がrootであること、システムのツールとPOSIXシェルが信頼できることを確認する。作成ツール自体も確認する。昇格後、新しいroot専用領域に復元し、固定済みのハッシュと構文を照合したコピーだけを実行する。成功時に外側だけ通過可能にし、作業ディレクトリは0700を維持する。一時ファイルの作成も承認範囲に含める。
 
 ## 4. User が制御できる visible terminal で doas を実行する
 
 user が password prompt を確認・操作できるよう、native visible terminal を使う。Windows では、interactive case に限り `Start-Process` で PowerShell を起動してよい。
 
-elevated remote command は、構造的に以下と同等にする。
+表示された端末で、確認済みファイルとスキルのパス、事前記録したハッシュ、承認済みの接続先と鍵のパスを指定する。接続先は単独の user@host として確認する。試行ごとに新しいコマンドを作る。起動時にハッシュを取り直して承認済みの値にしない。生成したコマンドを記録せず、エラー時は停止する。
 
 ```powershell
-ssh -tt -i "<private-key-path>" `
-  -o BatchMode=yes `
-  -o ConnectTimeout=7 `
-  -o StrictHostKeyChecking=yes `
-  <user>@<host> "doas sh <verified-private-run-dir>/install.sh"
+& {
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandArgumentPassing = 'Standard'
+$PSNativeCommandUseErrorActionPreference = $false
+if ($approvedDestination -cnotmatch '\A[a-zA-Z0-9_][a-zA-Z0-9_.-]*@[a-zA-Z0-9_][a-zA-Z0-9_.-]*\z') { throw 'Check SSH destination' }
+$launch = & "$skillDir/scripts/new-verified-doas-command.ps1" `
+  -ReviewedBytes ([IO.File]::ReadAllBytes($reviewedFile)) -ExpectedSha256 $approvedDigest
+Write-Host "Check directory from the separate channel: $($launch.Directory)"
+ssh -tt -i $keyPath -o BatchMode=yes -o ConnectTimeout=7 `
+  -o StrictHostKeyChecking=yes $approvedDestination $launch.Command
+if ($LASTEXITCODE -ne 0) { throw "SSH or remote launch failed ($LASTEXITCODE). Reconcile before retry." }
+}
 ```
-
-試行ごとに専用の新しいディレクトリを用意し、3つの例のプレースホルダーを同じ検証済みの絶対パスに置き換える。シェルで安全な文字を使い、所有者・権限 0700・スクリプトのハッシュ・完了ファイルが未作成であることを確認する。不一致やリンクがあれば停止する。完了ファイルは独立検証を開始する目印とする。
 
 terminal を開く前に、user へ以下を伝える。
 
@@ -144,18 +151,24 @@ GUI や visible-terminal mechanism がない場合は、exact command を user �
 interactive terminal を credential のために scrape せず、process exit だけにも依存しない。すでに動作している key-based SSH connection から、secret を含まない success marker を poll する。
 
 ```powershell
-ssh -i "<private-key-path>" `
-  -o BatchMode=yes `
-  -o StrictHostKeyChecking=yes `
-  <user>@<host> "test -f <verified-private-run-dir>/success"
+# Use the same validated destination, key and printed directory for this attempt.
+& {
+    $ErrorActionPreference = 'Stop'
+    $PSNativeCommandUseErrorActionPreference = $false
+    if ($approvedDestination -cnotmatch '\A[a-zA-Z0-9_][a-zA-Z0-9_.-]*@[a-zA-Z0-9_][a-zA-Z0-9_.-]*\z') { throw 'Check SSH destination' }
+    if ($verifiedDirectory -cnotmatch '\A/run/codex-[a-f0-9]{32}\z') { throw 'Invalid run directory' }
+    ssh -i $keyPath -o BatchMode=yes -o ConnectTimeout=7 -o StrictHostKeyChecking=yes `
+      $approvedDestination "test -f $verifiedDirectory/success"
+    switch ($LASTEXITCODE) {
+        0 { 'Marker present. Verify the actual result.' }
+        1 { 'No visible marker yet.' }
+        255 { throw 'SSH connection failed. Remote state unknown.' }
+        default { throw "Probe failed ($LASTEXITCODE)" }
+    }
+}
 ```
 
-待機中は以下に従う。
-
-- interactive authentication がまだ進行中の可能性を伝える。
-- 適度な interval で poll する。
-- marker が現れない場合は、secret を含まない service state と process liveness だけを確認する。
-- visible terminal が閉じただけで成功と判断しない。
+承認済みの作業時間内に収まる監視期限を決め、実行中は間隔を空けて確認する。起動失敗、接続エラー、期限超過で監視を終了する。目印が見えないだけでは成否は不明。承認範囲内の独立した読み取りで、前のプロセスの状態と実際の影響を確認するまで再実行しない。端末入力は取得しない。
 
 marker が現れた後、acceptance criteria を独立して verify する。対象には service status、network state、process liveness、persistence、safety gates、uptime、範囲を限定した recent logs を含める。
 
@@ -165,8 +178,8 @@ verification により別の privileged change が必要になった場合:
 
 1. evidence と、提案する狭い remediation を説明する。
 2. 2本目の小さく review 可能な script を作る。
-3. validate して upload する。
-4. 新しい visible `ssh -tt ... doas sh ...` session を開く。
+3. 新しい内容を確認し、ハッシュを記録して検証付きコマンドを作り直す。
+4. 新しい visible `ssh -tt ... /usr/bin/doas /usr/bin/env -i /bin/sh -c ...` session を開く。
 5. 再度 password prompt が出ることを前提にする。
 6. 別の success marker を poll し、再 verify する。
 
@@ -175,7 +188,7 @@ password を再利用または cache せず、2回目の prompt を避けるた�
 ## 7. きれいに終了する
 
 - operation 専用に作成した local temporary script を削除する。
-- 安全で承認済みなら、remote unprivileged temporary files を削除する。専用ディレクトリ内の root 所有の完了ファイル は、削除のためだけに不要な elevation が必要なら reboot まで残してよい。
+- 一時領域の場所を報告する。削除の許可がなければ揮発性の `/run` の通常の後処理に委ねる。
 - output が review に有用なら user の visible terminal は開いたままにし、確認後に閉じてよいと伝える。
 - 何を変更したか、何を verify したか、どの safety gate が無効のままか、残存 issue を報告する。
 - readiness を正直に分類する。install 成功後の verification で external HTTP、DNS、network、application failure が見つかった場合、その問題は消えたことにしない。

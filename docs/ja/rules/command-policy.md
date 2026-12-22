@@ -1,6 +1,6 @@
 ---
 source: rules/command-policy.rules
-source_blob: e448a24f50db3bfe1b21e406cd17c0646d2fdc4d
+source_blob: c20b761b987b4d7bc847ffa04b3547d3227d1194
 canonical: false
 ---
 
@@ -26,7 +26,10 @@ allow rule を追加するのは、読み取り専用 command に限る。reposi
 
 ## prompt
 
-以下はユーザー確認を挟む。
+以下は実行前の審査対象とする。実行環境の審査で、ユーザーが指定した対象や許可の範囲は広がらない。
+
+- `git -C`、`git -c`、`git --no-pager` など、列挙した先頭の共通オプションを含む操作も審査する。引数を連結した形式や任意の `--名前=値` を網羅する仕組みではない。規則に一致しない場合も操作の許可は別途確認する。
+- `terraform` と `kubectl` は、`-chdir=…` や `--context=…` などの指定位置にかかわらずコマンド全体を審査する。参照操作も含む。
 
 - `npm run build`: repository-controlled build script を実行するため、repository trust の確認が必要。
 - `npm run <script>`: repository-controlled script を実行するため、repository trust の確認が必要。

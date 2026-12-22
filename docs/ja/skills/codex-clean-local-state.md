@@ -1,6 +1,6 @@
 ---
 source: skills/codex-clean-local-state/SKILL.md
-source_blob: c53d09901892e76cd58e8b1bc1cbfc5141a257e4
+source_blob: a5586d096815f7810943379a70cb8ea35de41d00
 canonical: false
 ---
 
@@ -22,7 +22,7 @@ canonical: false
 - プロジェクトで絞り込む前に、同じファイルを指すすべてのスレッドと、親子関係でつながるスレッド全体を保護する。バックアップ後にDBの書き込みロックを取得して候補を再確認し、変更があればファイルを移動する前に停止する。
 - `agent_job_items`をschema generationによっては存在しないoptional tableとして扱う。存在する場合は`assigned_thread_id`を必須とし、参照されるthreadをすべて保護する。table全体が存在しない場合だけreference sourceをunavailableとして記録し、spawn graphによる保護を継続する。存在するが非互換なtableは受け入れない。
 - DB evidenceと対応しないtranscript fileは保持する。
-- 実行候補のID、path、size、file mtime、DB timestamp、archive stateを承認済みbaselineと一致させる。新規候補や実質的に変化した候補があれば停止する。
+- 実行候補のID、パス、ファイルの識別情報、サイズ、更新時刻、DBの更新日時、アーカイブ状態を承認済みの計画と照合する。候補の追加や変更があれば停止する。
 - normalized project working directoryごとに最新sessionを特定する。execution candidateにそのprojectの最新sessionが含まれる場合は、project、thread ID、最終更新時刻、sizeを明示し、そのsessionを含む明示的な削除承認を得るまで実行しない。この開示より前に得た一般的なretention cleanup承認だけでは不十分とする。
 - mutation前にCodex Desktop processを停止し、live SQLiteを編集しない。
 - output directoryは`CODEX_HOME/backups`直下の一意なchildに限定する。
@@ -58,6 +58,8 @@ python scripts/inspect_codex_state.py --root "$CodexHome" --days 14 --output "$A
 python scripts/cleanup_stale_codex_sessions.py --root "$CodexHome" --cutoff "$Cutoff" --plan-output "$BaselinePlan"
 ```
 
+新しい計画ファイルを使う。レビュー時に、試行結果の `baseline_sha256` を、基準日時、対象プロジェクト、候補、承認済みの最新セッション ID とともに計画ファイルとは別に記録する。レビューしたファイルの SHA-256 と照合し、記録した値を `$BaselineSha256` として待機スクリプトまたは実行コマンドに渡す。承認後にファイルから計算し直した値で代用しない。値や対象範囲が変わった場合は停止し、新しい計画をユーザーと確認する。
+
 userが承認したprojectだけをcleanupする場合は、承認済みprojectごとに`--project-cwd <absolute-project-path>`を1つ追加する。`selection.project_cwds`に正規化済みの承認済みpathだけが含まれることを確認する。executionはこのselectionをbaselineから再読込して不一致を拒否する。subsetを作る目的でcandidateを手編集しない。
 
 次を確認する。
@@ -75,27 +77,33 @@ cutoff、永久削除数、transcript回収見積もり、log compaction見積�
 
 ## 3. App終了後だけ実行する
 
-`CODEX_HOME/backups`の下に一意で未作成のoutput directoryを使う。Windowsでは、Codex終了後も処理を継続できるようbundled waiterをhidden PowerShell processで起動する。
+`CODEX_HOME/backups` の下に、未作成で一意の出力先を指定する。親ディレクトリを含めてリンクを経由しないパスを使う。各プロジェクトの最新セッションについて、明示承認を得た ID ごとに Python コマンドへ `--approve-latest-id <thread-id>` を追加する。Windows の待機スクリプトでは、引数一覧に `'-ApprovedLatestIds', 'id1,id2'` を追加する。同時刻の最新セッションも含め、承認済みの対象 ID を過不足なく指定する。該当がなければ省略する。計画から承認 ID を自動入力しない。
+
+Windows では、Codex 終了後も処理を継続できるよう、付属の待機スクリプトを非表示の PowerShell プロセスで起動する。
 
 ```powershell
 Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList @(
   '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$SkillRoot\scripts\wait_and_execute.ps1`"",
   '-Execute', '-CodexHome', "`"$CodexHome`"", '-BaselinePlan', "`"$BaselinePlan`"",
-  '-OutputDir', "`"$OutputDir`"", '-Cutoff', "`"$Cutoff`""
+  '-BaselineSha256', $BaselineSha256, '-OutputDir', "`"$OutputDir`"", '-Cutoff', "`"$Cutoff`""
 )
 ```
 
-userにtrayからCodexを完全終了し、cleanup完了後にappを再起動して同じtaskへ戻るよう伝える。waiterは`ChatGPT Classic`を無視し、`ChatGPT`、`codex`、`codex-code-mode-host`の終了を待つ。
+終了前に、状態ファイル（既定は `$BaselinePlan.status.txt`）と実行ログ（既定は `$BaselinePlan.runner.log`）の実際のパスを伝える。親ディレクトリにリンクを含まない、互いに異なる未使用のパスを使う。タスクトレイから Codex を完全終了し、アプリの外で状態ファイルを確認してもらう。待機対象は `ChatGPT`、`codex`、`codex-code-mode-host`。 `ChatGPT Classic` は対象外とする。
+
+`cleanup-succeeded` または `cleanup-skipped` なら再起動して作業を再開する。タイムアウトや再起動検知を含む `cleanup-failed` の場合は、待機スクリプトの終了と、変更処理が始まっていたかを確認してから再起動する。状態が不明または処理中なら、書き込みが続いている可能性があるため再起動しない。再試行時は状態ファイル、実行ログ、出力先に新しいパスを使う。
 
 Windows以外ではPowerShell waiterを使わず、すべてのCodex Desktop process終了を待つ外部processを用意するか、別terminalからexecutorを実行してもらう。
 
 ```text
-python scripts/cleanup_stale_codex_sessions.py --root <CODEX_HOME> --cutoff <CUTOFF> --execute --ack-app-stopped --baseline <PLAN> --output-dir <NEW_OUTPUT_DIR>
+python scripts/cleanup_stale_codex_sessions.py --root <CODEX_HOME> --cutoff <CUTOFF> --execute --ack-app-stopped --baseline <PLAN> --baseline-sha256 <APPROVED_SHA256> --output-dir <NEW_OUTPUT_DIR>
 ```
 
 app実行中に`--ack-app-stopped`を渡さない。
 
 ## 4. 再起動後に検証する
+
+再開時も、実行時に記録した `$OutputDir` を大文字・小文字までそのまま使う。
 
 ```powershell
 python scripts/verify_cleanup.py --root "$CodexHome" --output-dir "$OutputDir"
@@ -105,32 +113,35 @@ python scripts/verify_cleanup.py --root "$CodexHome" --output-dir "$OutputDir"
 
 - removed IDがexecution candidateと完全一致する
 - protected/recent rowやfileが欠落していない
-- live locationにcandidate fileやindex entryが残っていない
-- quarantine pathとsizeがexecution planに完全一致する
+- 元の場所に削除対象のファイルやインデックス項目が残っていない
+- インデックスをバックアップした場合は、現在もインデックスが存在し、バックアップにある保護対象 ID がすべて残っている
+- 隔離ファイルのパス、デバイス ID、ファイル ID、サイズ、ナノ秒単位の更新時刻が実行計画と一致し、ディレクトリの識別情報がバックアップの記録と一致する
 - state、logs、backup hash検査が通る
-- SQLite foreign-key errorが0
+- 状態 DB とログ DB の両方で SQLite の外部キーエラーが 0 件
 - VACUUM前後でlog row signatureが不変で、restart後のlog数は減少していない
 
 removed thread row、quarantine中のtranscript bytes、DB前後size、backup path、主観的なprocess/memory改善を報告する。quarantine purge前にrecent workを1、2件開いてもらう。
 
 ## 5. 検証成功後だけquarantineをpurgeする
 
-`verification.json`が`passed: true`で、recent sessionを正常に開け、userがfinal purgeを明示承認した後に実行する。
+`verification.json` が `passed: true` で最近のセッションを開けたら、実行計画にある各プロジェクトの最新セッションも含めて、完全削除の明示承認を別途得る。以下のコマンドに、承認済みの最新セッションの ID ごとに `--approve-latest-id <thread-id>` を追加する。該当がなければ省略する。
 
 ```powershell
 python scripts/cleanup_stale_codex_sessions.py --root "$CodexHome" --purge-quarantine --ack-verified --output-dir "$OutputDir"
 ```
 
-purgerはpathとsizeが一致するexact planned quarantine fileだけを削除する。unexpected file、changed file、verification artifact不一致、二重purgeは拒否する。purge後にverificationを再実行し、database/index backupはuserが別途削除を承認するまで保持する。
+再検証時は、同じ実行計画の前回の検証結果を「未完了」に更新してから検査する。更新できない場合は古い合格記録が残ることがあるため、停止して原因を確認する。完全削除の処理では、削除記録を作る前に、現在の状態 DB、ログ DB、保護対象ファイル、インデックスを改めて検査する。検査に失敗した場合や読み取れない場合は削除しない。
+
+完全削除の前に、バックアップ先、両 DB と保存済みインデックスの識別情報とハッシュ、検証記録、隔離先全体を再検査する。各ファイルと親ディレクトリの識別情報は削除直前にも確認する。リンク、Windows の再解析ポイント、想定外の項目、計画やバックアップの記録との不一致、既存の `PURGED`、二重削除は拒否する。会話ファイルの検査にはファイルシステムのメタデータだけを使う。削除中は他のプロセスからの書き込みを避ける。識別情報のない旧版の隔離データはそのまま保持して調査する。削除後に再検証し、DB とインデックスのバックアップは別途削除の承認を得るまで保持する。
 
 ## Failure handling
 
 - planning/preflightが必須table、column、integrity、foreign keyの不足で失敗したら停止する。欠落を許容するtableは、上記で明示したoptionalな`agent_job_items`だけとする。DBをその場しのぎでpatchしない。
 - 空き容量preflightが失敗した場合はrequired bytesとavailable bytesを報告し、mutation前に停止する。この検査を迂回せず、skillの保護範囲外で先に空き容量を確保する。
 - waiter失敗時はstatus、runner log、`FAILED.json`、backup、quarantineを確認する。同じoutput directoryで2回目を開始しない。
-- metadata commit前の失敗では、moved transcriptとindexを自動復元する。
+- DB の確定前に失敗すると、各会話ファイルとインデックスを個別に復元する。ファイルや移動元・隔離先の親ディレクトリが変わった場合、元の場所にファイルが再作成された場合は隔離を維持する。今回の `FAILED.json` または標準エラーで復元失敗を確認し、両方の場所を保全して手動復元前に明示承認を得る。
 - metadata commit後の失敗では、backupとquarantineを保持してretry/restore前に診断する。
-- purgeがquarantineを拒否したら保持して差異を調査し、delete scopeを広げない。
+- 完全削除が止まったら出力先と残ったファイルを保全する。排他的に作成する `purge-journal.jsonl` に、計画のハッシュ、対象 ID、各削除の着手と完了を記録する。この記録があれば自動再実行は拒否される。再検証が返すのは現在のファイルの状態である。`absent`（見つからない）、`retained`（隔離中）、`unresolved`（確認不能）の各 ID を、作業者がジャーナルの削除記録と照合する。見つからないだけで削除済みと断定しない。`recovery-required` の場合は差異を報告し、復旧方針について別途承認を得る。再実行のために記録やマーカーを消さない。DB のバックアップには会話本文が含まれない。
 - cleanup成功後もappが遅い場合は、renderer/process数、app cache、extension/plugin、current-version supportを別途調査し、削除範囲を自動拡張しない。
 
 ## Bundled scripts
@@ -140,3 +151,4 @@ purgerはpathとsizeが一致するexact planned quarantine fileだけを削除�
 - `scripts/wait_and_execute.ps1`: Windows app-exit waiterとexecutor launcher
 - `scripts/verify_cleanup.py`: backup-to-current post-restart auditとverification artifact
 - `scripts/test_cleanup_stale_codex_sessions.py`: preflight、protection、rollback、quarantine、verification、purgeのdisposable integration tests
+- `scripts/test_wait_and_execute.ps1`: 使い捨てデータを使う Windows 待機スクリプトのテスト

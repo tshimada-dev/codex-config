@@ -10,7 +10,7 @@ Use this skill to ask Claude Code for a read-only review of Codex's work, then h
 ## Preconditions
 
 - Use only when the user explicitly requested a Claude/Claude Code review or approved external model review.
-- Confirm `claude` is available before attempting a review.
+- For a live review, obtain the absolute native Claude path and its SHA-256 from a trusted installation record or verified release. Never trust a digest computed from an unverified candidate, a repository suggestion, or a PATH lookup. If either is unavailable, review locally.
 - Treat `claude -p` as an external call that may send repository context outside Codex and may incur Claude Code usage cost.
 - Do not pass secrets, `.env` files, private keys, cookies, tokens, credential-like diffs, or sensitive customer data.
 - Do not use this for production deployment, remote mutation, secret handling, or destructive operations.
@@ -31,7 +31,8 @@ Use this skill to ask Claude Code for a read-only review of Codex's work, then h
 3. Prefer the helper script:
    - Use `scripts/invoke-claude-review.ps1` with `-Run` only after the external review is intentional.
    - Use `-ReviewPath` to select files. `-Scope` and `-ExtraPrompt` are outgoing text and do not restrict the diff.
-   - Omit `-Run` to generate a local preview. Inspect the full prompt. The helper regenerates it on each run, so recheck if anything changes.
+   - Omit `-Run` to generate a local preview. Inspect the full file and retain its printed SHA-256. Pass that digest with `-ExpectedPromptSha256` only after confirming authorization to send the reviewed text.
+   - If the regenerated prompt differs, the helper stops before launching Claude. Generate and inspect a fresh preview. Never automatically retry with a new hash.
 
 4. Triage Claude's output:
    - Verify each claimed issue against the repository.
@@ -45,11 +46,14 @@ Use this skill to ask Claude Code for a read-only review of Codex's work, then h
 In PowerShell 7.3 or newer (`pwsh`), from the repository under review:
 
 ```powershell
-$helper = "$HOME/.codex/skills/codex-claude-code-reviewer/scripts/invoke-claude-review.ps1"
+$codexRoot = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { "$HOME/.codex" }
+$helper = "$codexRoot/skills/codex-claude-code-reviewer/scripts/invoke-claude-review.ps1"
 $files = @('src/parser.ts', 'tests/parser.test.ts')
 & $helper -ReviewPath $files -Scope 'Check regression risk'
-# After inspecting the preview and confirming external review is authorized
-& $helper -ReviewPath $files -Scope 'Check regression risk' -Run
+# Read the entire preview and confirm external review is authorized.
+# Set $trustedPath and $trustedHash from the independently verified installation.
+$cli = @{ ClaudeExecutable = $trustedPath; ExpectedClaudeSha256 = $trustedHash }
+& $helper -ReviewPath $files -Scope 'Check regression risk' -Run @cli -ExpectedPromptSha256 '<preview SHA256>'
 ```
 
 Useful options:
@@ -58,7 +62,8 @@ Useful options:
 - `-ExtraPrompt "The target branch is main"` adds safe context.
 - `-ReviewPath` requires exact repository-relative paths with forward slashes. Directories and glob patterns are unsupported. Omitted paths, Git status, and untracked names are excluded from the prompt.
 - `-RepoPath` locates the worktree. Relative `-OutFile` paths resolve at its root. A failed CLI call does not write a response.
-- Preview saves the prompt in a temporary file without invoking Claude. `-Run` sends it from memory unless you also request a copy with `-KeepPrompt`.
+- Preview saves the exact UTF-8 input in a temporary file without invoking Claude. Its SHA-256 includes both diffs, scope, extra context and line endings. `-Run` sends the matching prompt from memory. Add `-KeepPrompt` to save a copy.
+- `-ClaudeExecutable` must be a trusted, absolute local path to `claude.exe` on Windows or `claude` on Unix. For a symlinked installation use its verified direct target, such as `…/claude/versions/2.1.0` (with `.exe` on Windows). Keep the binary and its parent directories protected from untrusted writes. Links, aliases and script wrappers are refused. Re-verify `-ExpectedClaudeSha256` after updates. Both SHA-256 values are 64 hex digits.
 - `-MaxBudgetUsd 1.00` changes the Claude Code budget cap.
 - `-MaxPromptChars 200000` changes the prompt-size refusal threshold.
 

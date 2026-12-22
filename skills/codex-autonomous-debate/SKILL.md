@@ -71,7 +71,7 @@ Spawn in reverse `OPENING` order so the opener is spawned last. Wait until the p
 
 For a `FORECAST`, collect a private `PRIOR` from every voting camp after readiness and before `START OPENING`. Keep every checkpoint forecast hidden from peers until all required records for that checkpoint arrive. An assigned advocacy position does not determine the forecast value.
 
-For every response, append the verbatim text to the transcript, map only its explicit protocol fields into a structured action envelope with a stable `event_id`, and submit that envelope to the controller. On rejection, do not broadcast or advance; request a correction for the stated reason. On acceptance, broadcast only public statements unchanged, derive `LEDGER_SNAPSHOT` from serialized controller state, then use `followup_task` only for the controller-returned `next_actor` and `next_action`. Do not advance a phase, speaker, Claim ID, or terminal state manually.
+For every response, append the verbatim text to the transcript, map only its explicit protocol fields into a structured action envelope with a stable `event_id`, and submit that envelope to the controller only after the pre-submission check below for private resolution candidates. On rejection, do not broadcast or advance; request a correction for the stated reason. On acceptance, broadcast only public statements unchanged, derive `LEDGER_SNAPSHOT` from serialized controller state, then use `followup_task` only for the controller-returned `next_actor` and `next_action`. Do not advance a phase, speaker, Claim ID, or terminal state manually.
 
 ## Enforce argument quality
 
@@ -133,6 +133,12 @@ Intervene only for an evidence-mode violation, topic drift, uncorrected misrepre
 - On agent failure before its first substantive statement, allow one fresh replacement with the identical packet and valid transcript. After material participation, stop and return `INCOMPLETE` instead of simulating the camp.
 - On message-delivery failure, retry the exact delivery once with the same event/delivery identity. Because committed state is idempotent, a duplicate cannot create another substantive turn. On a second failure, submit parent `FAILURE`, stop reachable agents, and use `INCOMPLETE`.
 - When an emergency event/time safeguard fires, submit or honor `SAFETY_CEILING`, freeze the last accepted state, and use only the controller result: `TRUE_DEADLOCK` with already committed formal deadlock evidence, otherwise `INCOMPLETE`.
+
+## Check the decision rule before submission
+
+Each camp must show the decisive condition, evidence, any tie or missing-evidence default and the resulting frozen option. After receiving a private candidate and **before** submitting `RESOLUTION_CANDIDATE`, the parent checks the stated reasoning against the rule and selected option. The controller validates form, not meaning.
+
+If they contradict, keep the same actor and controller state. Privately request one `CORRECT` from that actor, naming only the contradiction. Never disclose another candidate or suggest a vote. Record the draft and correction privately. Submit only the consistent candidate. If missing or still contradictory, submit parent `FAILURE`, stop the participants and report `INCOMPLETE`. Never rewrite a choice or reopen a committed event. Report a late discrepancy alongside the unchanged controller result without claiming the rule was satisfied.
 
 ## Report and render
 

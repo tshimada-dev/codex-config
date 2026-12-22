@@ -8,7 +8,10 @@ param(
     [decimal]$MaxBudgetUsd = 2.00,
     [int]$MaxPromptChars = 200000,
     [switch]$Run,
-    [switch]$KeepPrompt
+    [switch]$KeepPrompt,
+    [string]$ExpectedPromptSha256 = '',
+    [string]$ClaudeExecutable = '',
+    [string]$ExpectedClaudeSha256 = ''
 )
 
 Set-StrictMode -Version Latest
@@ -24,6 +27,46 @@ function Invoke-Git {
         throw "Git failed with exit code $LASTEXITCODE."
     }
     return $output
+}
+
+function Open-VerifiedClaude {
+    if (-not [IO.Path]::IsPathFullyQualified($ClaudeExecutable) -or
+        ($IsWindows -and $ClaudeExecutable -notmatch '^[a-z]:[\\/][^:]*$')) {
+        throw 'Supply -ClaudeExecutable with the trusted absolute local path.'
+    }
+    $file = [IO.FileInfo]::new($ClaudeExecutable)
+    $name = if ($IsWindows) { 'claude.exe' } else { 'claude' }
+    $versionName = if ($IsWindows) { '^\d+\.\d+\.\d+\.exe\z' } else { '^\d+\.\d+\.\d+\z' }
+    if ($file.Name -cne $name -and -not ($file.Name -cmatch $versionName -and
+        $file.Directory.Name -ceq 'versions' -and $file.Directory.Parent.Name -ceq 'claude')) {
+        throw 'ClaudeExecutable must name the native Claude binary or its direct claude/versions target.'
+    }
+    if ($ExpectedClaudeSha256 -notmatch '^[0-9a-f]{64}\z') {
+        throw 'Supply -ExpectedClaudeSha256 from a trusted source independent of this run.'
+    }
+    if (-not $file.Exists) { throw 'ClaudeExecutable path does not exist.' }
+    for ($entry = $file.Directory; $null -ne $entry; $entry = $entry.Parent) {
+        if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Refusing a link in ClaudeExecutable.' }
+    }
+    if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $file.LinkType -or $file.Length -lt 4) {
+        throw 'Refusing a linked or invalid native Claude executable.'
+    }
+    $stream = $file.Open([IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+    try {
+        $header = [byte[]]::new(4)
+        $stream.ReadExactly($header)
+        $magic = [Convert]::ToHexString($header)
+        $native = if ($IsWindows) { $magic.StartsWith('4D5A') }
+                  elseif ($IsLinux) { $magic -eq '7F454C46' }
+                  elseif ($IsMacOS) { $magic -in 'CFFAEDFE', 'FEEDFACF', 'CAFEBABE', 'CAFEBABF' }
+                  else { $false }
+        if (-not $native) { throw 'ClaudeExecutable must be a native binary, never a script or wrapper.' }
+        $stream.Position = 0
+        $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream))
+        if ($hash -cne $ExpectedClaudeSha256.ToUpperInvariant()) { throw 'Claude executable hash mismatch.' }
+        return $stream
+    }
+    catch { $stream.Dispose(); throw }
 }
 
 function Get-SelectedDiff {
@@ -94,17 +137,34 @@ $($stagedDiff -join [Environment]::NewLine)
         throw 'Refusing sensitive-looking prompt content. Narrow the selection or review locally.'
     }
 
+    # Encode once for the preview, hash and native stdin, including the final newline.
+    $utf8 = [Text.UTF8Encoding]::new($false, $true)
+    $promptBytes = $utf8.GetBytes($prompt + [Environment]::NewLine)
+    $promptSha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($promptBytes))
+    if ($Run) {
+        if (-not $ExpectedPromptSha256) { throw 'Preview first and supply -ExpectedPromptSha256 with -Run.' }
+        if (-not [string]::Equals($ExpectedPromptSha256, $promptSha256, [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Preview hash does not match. Generate and inspect a new preview before running.'
+        }
+    }
     if (-not $Run -or $KeepPrompt) {
-        $promptPath = Join-Path ([IO.Path]::GetTempPath()) ("codex-claude-code-review-" + [guid]::NewGuid().ToString('N') + '.md')
-        Set-Content -LiteralPath $promptPath -Value $prompt -Encoding utf8
+        # The directory is owner-only on Unix. Never expose a readable file
+        # between creation and a later chmod, even with a permissive umask.
+        $private = [IO.Directory]::CreateTempSubdirectory('codex-claude-code-review-')
+        $promptPath = Join-Path $private.FullName 'prompt.md'
+        $options = [IO.FileStreamOptions]::new()
+        $options.Mode = [IO.FileMode]::CreateNew
+        $options.Access = [IO.FileAccess]::Write
+        $options.Share = [IO.FileShare]::None
+        if (-not $IsWindows) { $options.UnixCreateMode = [IO.UnixFileMode]'UserRead, UserWrite' }
+        $preview = [IO.File]::Open($promptPath, $options)
+        try { $preview.Write($promptBytes, 0, $promptBytes.Length) }
+        finally { $preview.Dispose() }
         Write-Output "Prompt written to: $promptPath"
+        Write-Output "Prompt SHA256: $promptSha256"
         if (-not $Run) { return }
     }
 
-    $claude = Get-Command claude -ErrorAction Stop
-    if ($claude.CommandType -eq 'Application' -and $claude.Source -match '\.(bat|cmd)$') {
-        throw 'Use a native Claude executable. Batch wrappers may drop empty arguments.'
-    }
     $claudeArgs = @(
         '-p', '--input-format', 'text', '--output-format', 'text',
         '--tools', '', '--disallowedTools', 'mcp__*', '--strict-mcp-config',
@@ -116,13 +176,32 @@ $($stagedDiff -join [Environment]::NewLine)
 
     # Do not start Claude in a worktree where it could discover unrelated Git context.
     $working = [IO.Directory]::CreateTempSubdirectory('claude-review-')
-    Push-Location -LiteralPath $working.FullName
+    $process = [Diagnostics.Process]::new()
+    $binary = $null
     try {
-        $result = $prompt | & $claude @claudeArgs
-        if ($LASTEXITCODE -ne 0) { throw "Claude failed with exit code $LASTEXITCODE." }
+        $binary = Open-VerifiedClaude
+        $start = $process.StartInfo
+        $start.UseShellExecute = $false
+        $start.FileName = $binary.Name
+        # Launch the open inode on Linux. FileShare.Read locks the file on Windows.
+        if ($IsLinux) { $start.FileName = "/proc/$PID/fd/$($binary.SafeFileHandle.DangerousGetHandle())" }
+        $start.WorkingDirectory = $working.FullName
+        foreach ($arg in $claudeArgs) { $start.ArgumentList.Add($arg) }
+        $start.RedirectStandardInput = $true
+        $start.RedirectStandardOutput = $true
+        $start.StandardInputEncoding = $utf8
+        $start.StandardOutputEncoding = $utf8
+        if (-not $process.Start()) { throw 'Could not start the verified Claude executable.' }
+        $output = $process.StandardOutput.ReadToEndAsync()
+        try { $process.StandardInput.BaseStream.Write($promptBytes, 0, $promptBytes.Length) }
+        finally { $process.StandardInput.Close() }
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0) { throw "Claude failed with exit code $($process.ExitCode)." }
+        $result = $output.GetAwaiter().GetResult().TrimEnd([char[]]"`r`n")
     }
     finally {
-        Pop-Location
+        $process.Dispose()
+        if ($binary) { $binary.Dispose() }
         if (-not $working.GetFileSystemInfos().Length) { $working.Delete() }
     }
     if ($OutFile) {

@@ -49,6 +49,97 @@ function Get-SectionBody {
     return $match.Groups["body"].Value.Trim()
 }
 
+function Get-TableCells {
+    param([string]$Row)
+
+    $Row.Trim() -replace '^\||\|$', '' -split '(?<!\\)\|' | ForEach-Object { $_.Trim() }
+}
+
+function Test-AcceptanceRows {
+    param([string]$Expected)
+
+    # Classify each contiguous block once. A later blank or unknown result is
+    # still part of the criteria, while unrelated comparison tables are prose.
+    $rows = $Expected -split "`n"
+    $separator = '^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*){3}\|?\s*$'
+    $criteria = $false
+    for ($i = 0; $i -lt $rows.Count; $i++) {
+        if ($rows[$i] -notmatch '(?<!\\)\|') { $criteria = $false; continue }
+        $cells = @(Get-TableCells -Row $rows[$i])
+        if ($i + 1 -lt $rows.Count -and $rows[$i + 1] -match $separator) {
+            $criteria = $cells[1] -match 'criterion|criteria|受け?入れ?条件|判定基準' -or
+                ($cells[0].Trim('`* ') -eq 'ID' -and $cells[2] -match 'evidence|証拠|証跡')
+            $i++
+            if ($criteria -and ($i + 1 -ge $rows.Count -or $rows[$i + 1] -notmatch '\|')) { return $false }
+            continue
+        }
+        if (!$criteria) {
+            $criteria = $cells[0].Trim('`* ') -match '^(?:AC|R)[-_]?\d+$' -or
+                ($cells.Count -eq 4 -and $cells[3].Trim('`') -match '^(pass(ed)?|fail(ed)?|pending|skipped|blocked|partial|unknown)$')
+            if (!$criteria) { continue }
+        }
+        if ($cells.Count -ne 4 -or $cells[3].Trim('`') -notin @('pass', 'passed') -or
+            !(Test-ConcreteValue $cells[2]) -or !(Test-ConcreteValue $cells[0]) -or !(Test-ConcreteValue $cells[1])) { return $false }
+    }
+    return $true
+}
+
+function Test-ConcreteValue([string]$Value) {
+    $plain = $Value -replace '^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$', ''
+    return $plain -notmatch '^(none|n/?a|not (applicable|run|tested)|unknown|unspecified|tbd|todo|pending|skipped|null|なし|無し|不明|未実施|未確認|未定|未検証|該当なし)?$'
+}
+
+function Test-RequiredEvidence {
+    param([string]$Verification, [string]$Readiness, [ref]$RiskCovered)
+
+    $structured = $false
+    $passed = 0
+    $legacyPassed = 0
+    $accepted = $false
+    $skipped = $false
+
+    foreach ($line in $Verification -split "`n") {
+        if (!$line.Trim() -or $line -match '^-\s*(Readiness|Residual risk or skipped optional evidence):') { continue }
+        if ($line -match '^\s*[-*+]\s+(Required|Optional)\s*:\s*(.*)$') {
+            $structured = $true
+            $required = $Matches[1] -eq 'Required'
+            $fields = @($Matches[2] -split '(?<!\\)\|' | ForEach-Object { $_.Trim() })
+            if ($fields.Count -lt 3 -or !(Test-ConcreteValue $fields[1]) -or !(Test-ConcreteValue $fields[2])) {
+                return $false
+            }
+            $status = $fields[0].Trim('`')
+            if ($status -in @('failed', 'partial', 'blocked')) {
+                if ($required -or $Readiness -eq 'ready' -or $fields.Count -ne 5 -or
+                    $fields[3] -notmatch '^Accepted by (.+)$' -or !(Test-ConcreteValue $Matches[1]) -or
+                    !(Test-ConcreteValue $fields[4])) { return $false }
+                $accepted = $true
+                continue
+            }
+            if ($fields.Count -ne 3) { return $false }
+            if ($status -eq 'passed') {
+                if ($required) { $passed++ }
+            }
+            elseif ($required -or $Readiness -eq 'ready' -or $status -notin @('skipped', 'pending')) { return $false }
+            else { $skipped = $true }
+        }
+        elseif ($line -match '^\s*[-*+]\s+(Implementation feedback|Format|Lint|Typecheck|Tests?|Build|CI|Checks?)\s*:\s*(.*)$') {
+            # Only accept unambiguous legacy summaries. Migrate mixed prose to separate checks.
+            $kind = $Matches[1]
+            $result = $Matches[2].Trim().TrimEnd('.')
+            if ($result -match '^(not applicable|n/?a)$') { continue }
+            if ($kind -eq 'Implementation feedback' -and $result -eq 'fail-first reproduced, then passed') { continue }
+            if ($result -notmatch '^(?:(?:`[^`]+`|local equivalent|npm test|pytest|go test|cargo test|dotnet test|pnpm test|yarn test)\s+)?`?pass(?:ed)?`?(?:\s+\([a-f0-9]{6,64}\))?$') {
+                return $false
+            }
+            if ($kind -ne 'Implementation feedback') { $legacyPassed++ }
+        }
+        else { return $false }
+    }
+    $RiskCovered.Value = $accepted -and !$skipped
+    if ($structured) { return $passed -gt 0 }
+    return $legacyPassed -gt 0
+}
+
 $resolvedPath = Resolve-Path -LiteralPath $Path -ErrorAction Stop
 $target = Get-Item -LiteralPath $resolvedPath.Path -Force
 if ($target.PSIsContainer) {
@@ -112,25 +203,36 @@ foreach ($file in $files) {
 
     $skillsBody = Get-SectionBody -Content $content -Heading "Skills Used"
     if ($null -ne $skillsBody) {
-        if ($skillsBody -notmatch '(?m)^\|\s*Skill\s*\|\s*Purpose\s*\|\s*Observable effect\s*\|\s*Evidence\s*\|\s*$') {
+        $table = $skillsBody -match '(?m)^\|\s*Skill\s*\|\s*Purpose\s*\|\s*Observable effect\s*\|\s*Evidence\s*\|\s*$'
+        if (-not $table -and $skillsBody -match '(?m)^\s*\|') {
             Add-RunNoteError -Code "RUN007" -RelativePath $relativePath -Message "Skills Used table must contain Skill, Purpose, Observable effect, and Evidence columns"
         }
-
-        $skillRows = @($skillsBody -split "`n" | Where-Object {
-            $_ -match '^\s*\|' -and $_ -notmatch '^\s*\|\s*(Skill\s*\||:?-{3,})'
-        })
+        $skillRows = @($skillsBody -split "`n" | Where-Object { $_.Trim() -and $_ -notmatch '^\s*\|\s*(Skill\s*\||:?-{3,})' })
         $names = @{}
         $invalid = $skillRows.Count -eq 0
         foreach ($row in $skillRows) {
-            $cells = @($row.Trim().Trim('|') -split '(?<!\\)\|' | ForEach-Object { $_.Trim() })
-            $name = $cells[0].Trim('`')
+            if ($table -and $row -match '^\s*\|') {
+                $cells = @(Get-TableCells -Row $row)
+                $name = $cells[0].Trim('`')
+                if ($cells.Count -ne 4 -or ($name -ne 'None' -and @($cells | Where-Object { $_ -in @('', '-', '—') }).Count)) {
+                    $invalid = $true
+                }
+            }
+            elseif (-not $table -and $row -match '^\s*-\s+None\s*$') {
+                $name = 'None'
+            }
+            elseif (-not $table -and $row -match '^\s*-\s+`?([^\s`]+)`?:\s+(\S.*)$') {
+                $name = $Matches[1]
+                if ($name -eq 'None' -or $Matches[2].Trim() -in @('-', '—')) { $invalid = $true }
+            }
+            else {
+                $invalid = $true
+                continue
+            }
             if ($name -notmatch '^[a-z0-9][a-z0-9._-]*(:[a-z0-9][a-z0-9._-]*)?$' -or $names.ContainsKey($name)) {
                 $invalid = $true
             }
             $names[$name] = $true
-            if ($name -ne 'None' -and ($cells.Count -ne 4 -or @($cells | Where-Object { $_ -in @('', '-', '—') }).Count)) {
-                $invalid = $true
-            }
         }
         if ($invalid -or ($names.ContainsKey('None') -and $skillRows.Count -ne 1)) {
             Add-RunNoteError -Code "RUN008" -RelativePath $relativePath -Message "use one complete row per distinct skill (plugin:skill allowed), or a single None row"
@@ -150,21 +252,21 @@ foreach ($file in $files) {
     }
 
     $readiness = $readinessMatches[0].Groups["state"].Value
-    if ($readiness -eq "ready") {
-        if ($expected -match '(?mi)^\|[^|\r\n]+\|[^|\r\n]*\|[^|\r\n]*\|\s*(pending|partial|blocked|fail(?:ed)?)\s*\|\s*$') {
-            Add-RunNoteError -Code "RUN009" -RelativePath $relativePath -Message "ready note contains an unresolved acceptance-criterion status"
-        }
-        if ($verification -match '(?mi)^-[ \t]*(Implementation feedback|Format|Lint|Typecheck|Test|Build|CI|Checks?):[ \t]*\x60?(pending|partial|blocked|fail(?:ed)?)(?=$|[\s\x60.,;:])') {
-            Add-RunNoteError -Code "RUN010" -RelativePath $relativePath -Message "ready note contains an unresolved verification field"
-        }
+    if ($readiness -eq "not-ready") { continue }
+    if (-not (Test-AcceptanceRows -Expected $expected)) {
+        Add-RunNoteError -Code "RUN009" -RelativePath $relativePath -Message "$readiness requires evidence and passed status for each criterion. Use ID | Acceptance criterion | Evidence | Status for tables"
     }
-    elseif ($readiness -eq "conditionally-ready") {
+    $riskCovered = $false
+    if (-not (Test-RequiredEvidence -Verification $verification -Readiness $readiness -RiskCovered ([ref]$riskCovered))) {
+        Add-RunNoteError -Code "RUN010" -RelativePath $relativePath -Message "$readiness requires passing evidence for every required check. Use '- Required: passed | command or probe | tested state'. Legacy entries accept simple results like '- Test: passed.' or a backtick-quoted command followed by passed. Migrate other results, e.g. '- Test: pwsh test.ps1 passed.' becomes '- Required: passed | pwsh test.ps1 | HEAD' for a check run on HEAD. Append '| Accepted by owner | risk and action' to each accepted optional failure."
+    }
+    if ($readiness -eq "conditionally-ready" -and !$riskCovered) {
         $riskMatch = [regex]::Match(
             $verification,
             '(?mi)^-[ \t]*Residual risk or skipped optional evidence:[ \t]*(?<risk>.*)$'
         )
         $risk = if ($riskMatch.Success) { $riskMatch.Groups["risk"].Value.Trim() } else { "" }
-        if (-not $risk -or $risk -match '^(none|n/?a)[.!]?$') {
+        if (!(Test-ConcreteValue $risk)) {
             Add-RunNoteError -Code "RUN011" -RelativePath $relativePath -Message "conditionally-ready requires a concrete residual risk or skipped optional evidence"
         }
     }

@@ -4,168 +4,91 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
-import sqlite3
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        for chunk in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def write_json(path: Path, value: Any) -> None:
-    temp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
-    temp.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(temp, path)
-
-
-def resolve_rollout_path(root: Path, value: str) -> Path:
-    path = Path(value)
-    if not path.is_absolute():
-        path = root / path
-    return path.resolve()
+from cleanup_stale_codex_sessions import (
+    check_live_state, filesystem_id, inspect_quarantine, read_artifact, reconcile_purge, require_backups,
+    require_completed_run, validate_output_dir, write_json, write_new_json,
+)
 
 
 def verify_cleanup(root: Path, output: Path) -> dict[str, Any]:
+    output = validate_output_dir(root, output, must_not_exist=False)
     root = root.resolve()
-    output = output.resolve()
-    backups_root = (root / "backups").resolve()
-    if output == backups_root or backups_root not in output.parents:
-        raise ValueError("output directory must be a child of CODEX_HOME/backups")
 
     plan_path = output / "execution-plan.json"
     result_path = output / "result.json"
-    plan = json.loads(plan_path.read_text(encoding="utf-8"))
-    result = json.loads(result_path.read_text(encoding="utf-8"))
+    plan, plan_hash = read_artifact(plan_path)
+    result, _ = read_artifact(result_path)
     candidates = {str(item["id"]): item for item in plan["candidates"]}
-    cutoff_ms = int(datetime.fromisoformat(plan["cutoff"]).timestamp() * 1000)
     backup_dir = output / "backup"
-    manifest = json.loads((backup_dir / "manifest.json").read_text(encoding="utf-8"))
+    filesystem_id(backup_dir, directory=True)
+    manifest, manifest_hash = read_artifact(backup_dir / "manifest.json")
 
-    backup = sqlite3.connect(f'file:{backup_dir / "state_5.sqlite"}?mode=ro', uri=True)
-    current = sqlite3.connect(f'file:{root / "state_5.sqlite"}?mode=ro', uri=True)
-    try:
-        before = {
-            str(row[0]): (row[1], row[2])
-            for row in backup.execute("SELECT id, rollout_path, updated_at_ms FROM threads")
-        }
-        after = {
-            str(row[0]): (row[1], row[2])
-            for row in current.execute("SELECT id, rollout_path, updated_at_ms FROM threads")
-        }
-        removed = set(before) - set(after)
-        protected = set(before) - set(candidates)
-        recent = {
-            thread_id
-            for thread_id, (_, updated_at_ms) in before.items()
-            if updated_at_ms is None or int(updated_at_ms) >= cutoff_ms
-        }
-        allowed = [(root / "sessions").resolve(), (root / "archived_sessions").resolve()]
-        missing_protected_files = []
-        for thread_id in protected & set(after):
-            path = resolve_rollout_path(root, str(after[thread_id][0]))
-            if any(path == base or base in path.parents for base in allowed) and not path.exists():
-                missing_protected_files.append(str(path))
-        state_integrity = current.execute("PRAGMA integrity_check").fetchone()[0]
-        state_fk_errors = len(list(current.execute("PRAGMA foreign_key_check")))
-    finally:
-        current.close()
-        backup.close()
+    require_completed_run(root, output, plan, result, manifest, plan_hash)
+    report = output / "verification.json"
+    incomplete = {"passed": False, "status": "verification-incomplete", "execution_plan_sha256": plan_hash}
+    if os.path.lexists(report):
+        previous, _ = read_artifact(report)
+        if previous.get("execution_plan_sha256") != plan_hash or not isinstance(previous.get("passed"), bool):
+            raise RuntimeError("refusing to replace an unrelated verification report")
+        write_json(report, incomplete)
+    else:
+        write_new_json(report, incomplete)
+    journal = output / "purge-journal.jsonl"
+    marker = output / "PURGED"
+    purged = bool(result.get("quarantine_purged_at_utc"))
+    if os.path.lexists(journal) or os.path.lexists(marker) or purged:
+        completed = False
+        if purged and os.path.lexists(journal) and os.path.lexists(marker):
+            filesystem_id(marker, directory=False)
+            filesystem_id(journal, directory=False)
+            try:
+                events = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
+                completed = (
+                    bool(events) and events[0].get("execution_plan_sha256") == plan_hash
+                    and events[-1].get("event") == "completed"
+                    and [event["id"] for event in events if event["event"] == "deleted"] == list(candidates)
+                    and marker.read_text(encoding="utf-8").strip() == result["quarantine_purged_at_utc"]
+                )
+            except (ValueError, KeyError, TypeError):
+                completed = False
+        if not completed:
+            checks = {"passed": False, "quarantine_mode": "recovery-required", "execution_plan_sha256": plan_hash,
+                      "observed": reconcile_purge(output, plan, manifest)}
+            write_json(output / "verification.json", checks)
+            return checks
 
-    logs = sqlite3.connect(f'file:{root / "logs_2.sqlite"}?mode=ro', uri=True)
-    try:
-        logs_integrity = logs.execute("PRAGMA integrity_check").fetchone()[0]
-        current_log_rows = logs.execute("SELECT COUNT(*) FROM logs").fetchone()[0]
-    finally:
-        logs.close()
-
-    index_ids: set[str] = set()
-    index_path = root / "session_index.jsonl"
-    if index_path.exists():
-        with index_path.open("r", encoding="utf-8") as source:
-            index_ids = {str(json.loads(line).get("id", "")) for line in source}
-    remaining_candidate_files = [
-        item["relative_path"] for item in candidates.values() if (root / item["relative_path"]).exists()
-    ]
+    require_backups(backup_dir, manifest)
+    live = check_live_state(root, backup_dir, plan, result, manifest)
 
     quarantine = output / "quarantine"
-    actual_quarantine = {
-        str(path.resolve()).casefold(): path.resolve()
-        for path in quarantine.rglob("*")
-        if path.is_file()
-    } if quarantine.exists() else {}
-    expected_quarantine = {
-        str((quarantine / item["relative_path"]).resolve()).casefold(): item
-        for item in candidates.values()
-    }
-    purged = bool(result.get("quarantine_purged_at_utc"))
-    quarantine_paths_match = not actual_quarantine if purged else set(actual_quarantine) == set(expected_quarantine)
-    quarantine_sizes_match = all(
-        actual_quarantine[key].stat().st_size == item["size_bytes"]
-        for key, item in expected_quarantine.items()
-        if key in actual_quarantine
-    )
-
-    result_before = result["logs_db"]["before"]["row_signature"]
-    result_after = result["logs_db"]["after"]["row_signature"]
-    backup_hashes_match = (
-        manifest["execution_plan_sha256"] == sha256(plan_path)
-        and manifest["state_backup_sha256"] == sha256(backup_dir / "state_5.sqlite")
-        and manifest["logs_backup_sha256"] == sha256(backup_dir / "logs_2.sqlite")
-        and (
-            manifest["session_index_backup_sha256"] is None
-            or manifest["session_index_backup_sha256"] == sha256(backup_dir / "session_index.jsonl")
+    try:
+        quarantine_matches = (
+            not os.path.lexists(quarantine) if purged
+            else inspect_quarantine(output, plan) == manifest.get("quarantine_directories")
         )
-    )
+    except (OSError, RuntimeError):
+        quarantine_matches = False
+
     checks = {
+        **live,
         "result_status_success": result.get("status") == "success",
-        "removed_exactly_execution_candidates": removed == set(candidates),
-        "removed_count": len(removed),
-        "new_threads_after_restart": len(set(after) - set(before)),
-        "missing_protected_rows": len(protected - set(after)),
-        "missing_recent_rows": len(recent - set(after)),
-        "missing_protected_files": len(missing_protected_files),
-        "candidate_files_remaining": len(remaining_candidate_files),
-        "candidate_index_entries_remaining": len(set(candidates) & index_ids),
-        "state_integrity": state_integrity,
-        "state_foreign_key_errors": state_fk_errors,
-        "logs_integrity": logs_integrity,
-        "vacuum_preserved_log_signature": result_before == result_after,
-        "current_log_rows_not_less_than_post_vacuum": current_log_rows >= result_after[0],
-        "backup_hashes_match": backup_hashes_match,
-        "quarantine_paths_match": quarantine_paths_match,
-        "quarantine_sizes_match": quarantine_sizes_match,
+        "backup_hashes_match": manifest["execution_plan_sha256"] == plan_hash,
+        "quarantine_identity_matches": quarantine_matches,
+        "manifest_sha256": manifest_hash,
+        "manifest_identity": filesystem_id(backup_dir / "manifest.json", directory=False),
         "quarantine_mode": "purged" if purged else "retained",
-        "execution_plan_sha256": sha256(plan_path),
+        "execution_plan_sha256": plan_hash,
         "candidate_ids": sorted(candidates),
     }
-    checks["passed"] = all(
-        (
-            checks["result_status_success"],
-            checks["removed_exactly_execution_candidates"],
-            checks["missing_protected_rows"] == 0,
-            checks["missing_recent_rows"] == 0,
-            checks["missing_protected_files"] == 0,
-            checks["candidate_files_remaining"] == 0,
-            checks["candidate_index_entries_remaining"] == 0,
-            state_integrity == "ok",
-            state_fk_errors == 0,
-            logs_integrity == "ok",
-            checks["vacuum_preserved_log_signature"],
-            checks["current_log_rows_not_less_than_post_vacuum"],
-            backup_hashes_match,
-            quarantine_paths_match,
-            quarantine_sizes_match,
-        )
-    )
+    checks["passed"] = all((
+        checks["result_status_success"], checks["live_state_valid"],
+        checks["backup_hashes_match"], quarantine_matches,
+    ))
     write_json(output / "verification.json", checks)
     return checks
 

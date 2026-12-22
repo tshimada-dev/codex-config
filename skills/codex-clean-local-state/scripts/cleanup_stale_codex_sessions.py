@@ -15,8 +15,11 @@ import ntpath
 import os
 import shutil
 import sqlite3
+import stat
 import sys
+import tempfile
 from collections import Counter, defaultdict, deque
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -41,11 +44,53 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+@contextmanager
+def atomic_writer(path: Path, *, binary: bool = False, expected_sha256: str | None = None):
+    """Keep a private temporary file in the validated destination directory."""
+    parents = directory_ids(path.absolute().parent)
+    prior = filesystem_id(path, directory=False) if os.path.lexists(path) else None
+    options = {"mode": "wb"} if binary else {"mode": "w", "encoding": "utf-8", "newline": "\n"}
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, **options) as stream:
+        temp = Path(stream.name)
+        temp_id = filesystem_id(temp, directory=False)[:2]
+        try:
+            yield stream
+            stream.flush()
+            os.fsync(stream.fileno())
+            stream.close()
+            recheck_directories(path.absolute().parent, parents)
+            current = filesystem_id(path, directory=False) if os.path.lexists(path) else None
+            if prior != current or filesystem_id(temp, directory=False)[:2] != temp_id:
+                raise RuntimeError(f"file changed during atomic write: {path.name}")
+            if expected_sha256 is not None and sha256(path) != expected_sha256:
+                raise RuntimeError(f"file contents changed during atomic write: {path.name}")
+            os.replace(temp, path)
+        except BaseException:
+            stream.close()
+            recheck_directories(path.absolute().parent, parents)
+            if os.path.lexists(temp) and filesystem_id(temp, directory=False)[:2] == temp_id:
+                temp.unlink()
+            raise
+
+
 def write_json(path: Path, value: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
-    temp.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(temp, path)
+    ensure_directory(path.absolute().parent)
+    with atomic_writer(path) as stream:
+        json.dump(value, stream, ensure_ascii=False, indent=2)
+        stream.write("\n")
+
+
+def write_new(path: Path, content: str) -> None:
+    with path.open("x", encoding="utf-8") as stream:
+        stream.write(content + "\n")
+
+
+def write_new_json(path: Path, value: Any) -> str:
+    ensure_directory(path.absolute().parent)
+    data = (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    with path.open("xb") as stream:
+        stream.write(data)
+    return hashlib.sha256(data).hexdigest()
 
 
 def sha256(path: Path) -> str:
@@ -77,8 +122,27 @@ def normalize_project_cwd(value: str) -> str:
     return os.path.normcase(os.path.normpath(normalized))
 
 
-def connect_readonly(path: Path) -> sqlite3.Connection:
-    return sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+def database_identity(path: Path, expected: list[int] | None = None) -> list[int]:
+    directory_ids(path.absolute().parent)
+    identity = filesystem_id(path, directory=False)[:2]
+    if expected is not None and identity != expected:
+        raise RuntimeError(f"database identity changed: {path.name}")
+    for suffix in ("-wal", "-shm", "-journal"):
+        sidecar = path.with_name(path.name + suffix)
+        if os.path.lexists(sidecar):
+            filesystem_id(sidecar, directory=False)
+    return identity
+
+
+def connect_readonly(path: Path, *, immutable: bool = False) -> sqlite3.Connection:
+    database_identity(path)
+    query = "?mode=ro&immutable=1" if immutable else "?mode=ro"
+    return sqlite3.connect(path.absolute().as_uri() + query, uri=True, timeout=5)
+
+
+def connect_existing_database(path: Path, identity: list[int]) -> sqlite3.Connection:
+    database_identity(path, identity)
+    return sqlite3.connect(path.absolute().as_uri() + "?mode=rw", uri=True, timeout=30)
 
 
 def table_columns(connection: sqlite3.Connection, table: str) -> set[str]:
@@ -121,20 +185,66 @@ def validate_runtime_state(root: Path) -> None:
         state_connection.close()
     validate_database(root / "logs_2.sqlite", LOG_TABLES, "logs_2.sqlite")
     index_path = root / "session_index.jsonl"
-    if index_path.exists() and not index_path.is_file():
-        raise RuntimeError("session_index.jsonl exists but is not a file")
+    if os.path.lexists(index_path):
+        filesystem_id(index_path, directory=False)
+
+
+def filesystem_id(path: Path, *, directory: bool) -> list[int]:
+    """Inspect the entry itself, never a link target or transcript body."""
+    info = path.lstat()
+    reparse = getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    valid_type = stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+    if reparse or not valid_type or not info.st_ino:
+        raise RuntimeError(f"unsafe or unidentifiable filesystem entry: {path}")
+    identity = [info.st_dev, info.st_ino]
+    if not directory:
+        identity.extend([info.st_size, info.st_mtime_ns])
+    return identity
+
+
+def directory_chain(directory: Path) -> list[Path]:
+    return [*reversed(directory.parents), directory]
+
+
+def directory_ids(directory: Path) -> dict[str, list[int]]:
+    return {str(path): filesystem_id(path, directory=True) for path in directory_chain(directory)}
+
+
+def ensure_directory(directory: Path) -> None:
+    if ".." in directory.parts:
+        raise ValueError("unsafe parent traversal in output path")
+    for parent in directory_chain(directory):
+        try:
+            filesystem_id(parent, directory=True)
+        except FileNotFoundError:
+            parent.mkdir()
+            filesystem_id(parent, directory=True)
+
+
+def read_artifact(path: Path) -> tuple[dict[str, Any], str]:
+    """Hash the exact metadata bytes parsed, even if the path changes later."""
+    filesystem_id(path, directory=False)
+    data = path.read_bytes()
+    return json.loads(data), hashlib.sha256(data).hexdigest()
 
 
 def validate_output_dir(root: Path, output_dir: Path, *, must_not_exist: bool) -> Path:
-    root = root.resolve()
-    output = output_dir.resolve()
-    backups_root = (root / "backups").resolve()
-    if output == backups_root or backups_root not in output.parents:
+    root = root.absolute()
+    output = output_dir.absolute()
+    backups_root = root / "backups"
+    if ".." in output.parts or ".." in root.parts:
+        raise ValueError("unsafe parent traversal in cleanup path")
+    if output.parent != backups_root:
         raise ValueError("output directory must be a unique child of CODEX_HOME/backups")
-    if must_not_exist and output.exists():
+    for directory in directory_chain(output):
+        try:
+            filesystem_id(directory, directory=True)
+        except FileNotFoundError:
+            if must_not_exist and root in directory.parents:
+                return output
+            raise
+    if must_not_exist:
         raise FileExistsError(output)
-    if not must_not_exist and not output.is_dir():
-        raise FileNotFoundError(output)
     return output
 
 
@@ -288,6 +398,7 @@ def build_plan(
                 "id": thread_id,
                 "relative_path": str(path.relative_to(root)),
                 "size_bytes": stat.st_size,
+                "file_identity": filesystem_id(path, directory=False),
                 "file_mtime_utc": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
                 "db_updated_at_ms": int(row["updated_at_ms"]),
                 "archived": bool(row["archived"]),
@@ -361,6 +472,7 @@ def candidate_identity(item: dict[str, Any]) -> tuple[Any, ...]:
             "id",
             "relative_path",
             "size_bytes",
+            "file_identity",
             "file_mtime_utc",
             "db_updated_at_ms",
             "archived",
@@ -399,47 +511,90 @@ def validate_baseline(baseline: dict[str, Any], plan: dict[str, Any], root: Path
 
 
 def backup_sqlite(source_path: Path, destination_path: Path) -> None:
-    source = connect_readonly(source_path)
-    destination = sqlite3.connect(destination_path)
-    try:
-        source.backup(destination)
-    finally:
-        destination.close()
-        source.close()
+    directory_ids(destination_path.parent)
+    destination_path.touch(exist_ok=False)
+    destination_id = database_identity(destination_path)
+    with closing(connect_readonly(source_path)) as source:
+        with closing(connect_existing_database(destination_path, destination_id)) as destination:
+            source.backup(destination)
 
 
-def rewrite_session_index(index_path: Path, candidate_ids: set[str]) -> int:
-    if not index_path.exists():
-        return 0
-    temp = index_path.with_name(f"{index_path.name}.tmp-{os.getpid()}")
-    removed = 0
-    try:
-        with index_path.open("r", encoding="utf-8") as source, temp.open("w", encoding="utf-8", newline="\n") as target:
+BACKUP_HASHES = {
+    "state_5.sqlite": "state_backup_sha256",
+    "logs_2.sqlite": "logs_backup_sha256",
+    "session_index.jsonl": "session_index_backup_sha256",
+}
+
+
+def require_backups(backup: Path, manifest: dict[str, Any]) -> None:
+    recheck_directories(backup, manifest["backup_directories"])
+    expected = {"manifest.json", *(name for name, key in BACKUP_HASHES.items() if manifest[key] is not None)}
+    if {entry.name for entry in backup.iterdir()} != expected:
+        raise RuntimeError("unexpected or missing backup files, including possible SQLite sidecars")
+    for name, key in BACKUP_HASHES.items():
+        path = backup / name
+        if name == "session_index.jsonl" and manifest[key] is None and not os.path.lexists(path):
+            continue
+        identity = manifest["backup_files"].get(name)
+        if (filesystem_id(path, directory=False) != identity or sha256(path) != manifest[key]
+                or filesystem_id(path, directory=False) != identity):
+            raise RuntimeError(f"backup changed: {name}")
+    recheck_directories(backup, manifest["backup_directories"])
+
+
+def rewrite_session_index(
+    index_path: Path, candidate_ids: set[str], original_id: list[int] | None, backup_hash: str | None,
+) -> tuple[list[int], str] | None:
+    current_id = filesystem_id(index_path, directory=False) if os.path.lexists(index_path) else None
+    if current_id != original_id or (current_id is not None and sha256(index_path) != backup_hash):
+        raise RuntimeError("session index changed since backup")
+    if current_id is None:
+        return None
+    with atomic_writer(index_path, expected_sha256=backup_hash) as target:
+        with index_path.open("r", encoding="utf-8") as source:
             for line in source:
                 item = json.loads(line)
                 if str(item.get("id", "")) in candidate_ids:
-                    removed += 1
                     continue
                 target.write(json.dumps(item, ensure_ascii=False, separators=(",", ":")) + "\n")
-        os.replace(temp, index_path)
-    finally:
-        temp.unlink(missing_ok=True)
-    return removed
+        target.flush()
+        temp = Path(target.name)
+        rewritten = (filesystem_id(temp, directory=False)[:2], sha256(temp))
+    return rewritten
 
 
-def remove_empty_parents(path: Path, stop_roots: list[Path]) -> None:
-    current = path.resolve()
-    stop = {str(root.resolve()).casefold() for root in stop_roots}
-    while str(current).casefold() not in stop:
+def remove_empty_parents(path: Path, stop_roots: list[Path], directories: dict[str, list[int]]) -> None:
+    current = path
+    while any(root in current.parents for root in stop_roots):
         try:
+            recheck_directories(current, directories)
             current.rmdir()
-        except OSError:
+        except (OSError, RuntimeError):
             break
         current = current.parent
 
 
+def move_without_overwrite(source: Path, destination: Path) -> None:
+    if os.name == "nt":
+        # Windows rename fails if the destination name already exists.
+        source.rename(destination)
+    else:
+        # POSIX rename replaces an existing name. Link creation is exclusive.
+        os.link(source, destination, follow_symlinks=False)
+        source.unlink()
+
+
+def restore_index(root: Path, backup_dir: Path, manifest: dict[str, Any], rewritten: tuple[list[int], str]) -> None:
+    index = root / "session_index.jsonl"
+    require_backups(backup_dir, manifest)
+    if filesystem_id(index, directory=False)[:2] != rewritten[0]:
+        raise RuntimeError("rewritten index changed before rollback")
+    with atomic_writer(index, binary=True, expected_sha256=rewritten[1]) as target, (backup_dir / index.name).open("rb") as source:
+        shutil.copyfileobj(source, target)
+
+
 def sqlite_metrics(path: Path, table: str | None = None) -> dict[str, Any]:
-    connection = sqlite3.connect(path, timeout=10)
+    connection = connect_readonly(path)
     try:
         page_size = connection.execute("PRAGMA page_size").fetchone()[0]
         page_count = connection.execute("PRAGMA page_count").fetchone()[0]
@@ -524,12 +679,14 @@ def require_sufficient_free_space(space_preflight: dict[str, int]) -> None:
         )
 
 
-def vacuum_and_check(path: Path, table: str | None = None) -> dict[str, Any]:
+def vacuum_and_check(path: Path, identity: list[int], table: str | None = None) -> dict[str, Any]:
     before = sqlite_metrics(path, table)
-    connection = sqlite3.connect(path, timeout=30)
+    connection = connect_existing_database(path, identity)
     try:
         connection.execute("PRAGMA busy_timeout=30000")
+        database_identity(path, identity)
         connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        database_identity(path, identity)
         connection.execute("VACUUM")
         integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
         foreign_key_errors = list(connection.execute("PRAGMA foreign_key_check"))
@@ -545,19 +702,31 @@ def vacuum_and_check(path: Path, table: str | None = None) -> dict[str, Any]:
     return {"before": before, "after": after, "integrity_check": integrity}
 
 
-def execute_cleanup(root: Path, cutoff: datetime, output_dir: Path, baseline_path: Path) -> dict[str, Any]:
-    root = root.resolve()
+def require_latest_approval(plan: dict[str, Any], approved_latest_ids: list[str] | None) -> None:
+    expected = sorted(item["id"] for item in plan["candidates"] if item["is_latest_for_project"])
+    if sorted(approved_latest_ids or []) != expected:
+        raise RuntimeError("explicit approval must match every latest project session ID exactly")
+
+
+def execute_cleanup(
+    root: Path, cutoff: datetime, output_dir: Path, baseline_path: Path, *,
+    baseline_sha256: str, approved_latest_ids: list[str] | None = None,
+) -> dict[str, Any]:
     output_dir = validate_output_dir(root, output_dir, must_not_exist=True)
-    if not baseline_path.is_file():
-        raise FileNotFoundError(baseline_path)
+    root = root.resolve()
+    directory_ids(baseline_path.absolute().parent)
+    baseline, approved_hash = read_artifact(baseline_path)
+    if approved_hash != baseline_sha256.lower():
+        raise RuntimeError("baseline SHA256 does not match the separately approved digest")
+    database_ids = {name: database_identity(root / name) for name in ("state_5.sqlite", "logs_2.sqlite")}
     validate_runtime_state(root)
-    baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
     baseline_selection = baseline.get("selection", {"project_cwds": []})
     project_cwds = baseline_selection.get("project_cwds", []) if isinstance(baseline_selection, dict) else None
     if not isinstance(project_cwds, list) or not all(isinstance(item, str) for item in project_cwds):
         raise RuntimeError("baseline project selection is invalid")
     plan = build_plan(root, cutoff, project_cwds)
     baseline_ids = validate_baseline(baseline, plan, root, cutoff)
+    require_latest_approval(plan, approved_latest_ids)
     database_reclaim = database_reclaim_snapshot(root)
     if should_skip_cleanup(plan, database_reclaim):
         return {
@@ -574,15 +743,35 @@ def execute_cleanup(root: Path, cutoff: datetime, output_dir: Path, baseline_pat
     space_preflight = estimate_space_preflight(root, plan, database_reclaim)
     require_sufficient_free_space(space_preflight)
 
-    allowed_roots = [(root / "sessions").resolve(), (root / "archived_sessions").resolve()]
-    output_dir.mkdir(parents=True)
+    ensure_directory(output_dir.parent)
+    output_dir.mkdir()
+    owned = directory_ids(output_dir)
+    try:
+        return _run_cleanup(root, cutoff, output_dir, plan, approved_hash, baseline_ids, space_preflight, database_ids)
+    except Exception as exc:
+        try:
+            recheck_directories(output_dir, owned)
+            write_new(output_dir / "FAILED.json", json.dumps({
+                "status": "failed", "finished_at_utc": utc_now(), "error_type": type(exc).__name__, "error": str(exc),
+            }))
+        except (OSError, RuntimeError) as report_error:
+            print(f"unable to record cleanup failure: {report_error}", file=sys.stderr)
+        raise
+
+
+def _run_cleanup(
+    root: Path, cutoff: datetime, output_dir: Path, plan: dict[str, Any], approved_hash: str,
+    baseline_ids: set[str], space_preflight: dict[str, int], database_ids: dict[str, list[int]],
+) -> dict[str, Any]:
+    project_cwds = plan["selection"]["project_cwds"]
+    allowed_roots = [root / "sessions", root / "archived_sessions"]
     lock_path = output_dir / "cleanup.lock"
     lock_fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     os.write(lock_fd, f"pid={os.getpid()} started={utc_now()}\n".encode("utf-8"))
     os.close(lock_fd)
     result: dict[str, Any] = {"status": "running", "started_at_utc": utc_now()}
-    write_json(output_dir / "result.json", result)
-    write_json(output_dir / "execution-plan.json", plan)
+    write_new_json(output_dir / "result.json", result)
+    plan_hash = write_new_json(output_dir / "execution-plan.json", plan)
 
     backup_dir = output_dir / "backup"
     backup_dir.mkdir()
@@ -591,14 +780,22 @@ def execute_cleanup(root: Path, cutoff: datetime, output_dir: Path, baseline_pat
     index_path = root / "session_index.jsonl"
     state_backup = backup_dir / "state_5.sqlite"
     logs_backup = backup_dir / "logs_2.sqlite"
-    backup_sqlite(state_path, state_backup)
-    backup_sqlite(logs_path, logs_backup)
-    if index_path.exists():
-        shutil.copy2(index_path, backup_dir / "session_index.jsonl")
+    for live, backup in ((state_path, state_backup), (logs_path, logs_backup)):
+        database_identity(live, database_ids[live.name])
+        backup_sqlite(live, backup)
+    original_index = filesystem_id(index_path, directory=False) if os.path.lexists(index_path) else None
+    if original_index is not None:
+        with index_path.open("rb") as source, (backup_dir / index_path.name).open("xb") as target:
+            shutil.copyfileobj(source, target)
     manifest = {
         "created_at_utc": utc_now(),
-        "baseline_sha256": sha256(baseline_path),
-        "execution_plan_sha256": sha256(output_dir / "execution-plan.json"),
+        "baseline_sha256": approved_hash,
+        "backup_directories": directory_ids(backup_dir),
+        "backup_files": {
+            name: filesystem_id(backup_dir / name, directory=False)
+            for name in BACKUP_HASHES if os.path.lexists(backup_dir / name)
+        },
+        "execution_plan_sha256": plan_hash,
         "state_backup_sha256": sha256(state_backup),
         "logs_backup_sha256": sha256(logs_backup),
         "session_index_backup_sha256": sha256(backup_dir / "session_index.jsonl")
@@ -608,27 +805,34 @@ def execute_cleanup(root: Path, cutoff: datetime, output_dir: Path, baseline_pat
         "candidate_bytes": plan["stats"]["candidate_bytes"],
         "space_preflight": space_preflight,
     }
-    write_json(backup_dir / "manifest.json", manifest)
+    write_new_json(backup_dir / "manifest.json", manifest)
+    require_backups(backup_dir, manifest)
 
     candidate_ids = {str(item["id"]) for item in plan["candidates"]}
     quarantine = output_dir / "quarantine"
-    moved: list[tuple[Path, Path]] = []
-    index_rewritten = False
+    moved: list[tuple[Path, Path, dict[str, Any]]] = []
+    move_directories = directory_ids(output_dir)
+    index_rewritten = None
     db_committed = False
-    connection = sqlite3.connect(state_path, timeout=10)
+    state_id = database_ids[state_path.name]
+    database_identity(logs_path, database_ids[logs_path.name])
+    connection = connect_existing_database(state_path, state_id)
     try:
         connection.execute("PRAGMA foreign_keys=ON")
         connection.execute("PRAGMA busy_timeout=10000")
+        database_identity(state_path, state_id)
         connection.execute("BEGIN IMMEDIATE")
         # Backups can take time. Block competing writers while rechecking the
         # full selection, including rollout ownership, through metadata commit.
         locked_plan = build_plan(root, cutoff, project_cwds)
+        if read_artifact(output_dir / "execution-plan.json")[1] != plan_hash:
+            raise RuntimeError("execution plan changed during backup")
         if locked_plan["candidates"] != plan["candidates"]:
             raise RuntimeError("rollout candidates changed after execution planning")
         for item in plan["candidates"]:
             relative = Path(item["relative_path"])
-            source = (root / relative).resolve()
-            if not is_within(source, allowed_roots) or source.suffix.lower() != ".jsonl":
+            source = root / relative
+            if not any(base in source.parents for base in allowed_roots) or source.suffix.lower() != ".jsonl":
                 raise RuntimeError(f"unsafe candidate path for {item['id']}")
             current_stat = source.stat()
             current_identity = (
@@ -636,17 +840,26 @@ def execute_cleanup(root: Path, cutoff: datetime, output_dir: Path, baseline_pat
                 datetime.fromtimestamp(current_stat.st_mtime, timezone.utc).isoformat(),
             )
             approved_identity = (item["size_bytes"], item["file_mtime_utc"])
-            if current_identity != approved_identity:
+            if current_identity != approved_identity or filesystem_id(source, directory=False) != item["file_identity"]:
                 raise RuntimeError(f"candidate file changed after execution planning: {item['id']}")
-            destination = (quarantine / relative).resolve()
-            if not is_within(destination, [quarantine.resolve()]):
+            destination = quarantine / relative
+            if quarantine not in destination.parents or ".." in relative.parts:
                 raise RuntimeError(f"unsafe quarantine path for {item['id']}")
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(source, destination)
-            moved.append((source, destination))
+            ensure_directory(destination.parent)
+            for parent in (source.parent, destination.parent):
+                for name, identity in directory_ids(parent).items():
+                    if move_directories.setdefault(name, identity) != identity:
+                        raise RuntimeError("directory changed while moving transcripts")
+            require_quarantine_file(source, item)
+            move_without_overwrite(source, destination)
+            moved.append((source, destination, item))
 
-        rewrite_session_index(index_path, candidate_ids)
-        index_rewritten = True
+        manifest["quarantine_directories"] = inspect_quarantine(output_dir, plan)
+        write_json(backup_dir / "manifest.json", manifest)
+        database_identity(state_path, state_id)
+        index_rewritten = rewrite_session_index(
+            index_path, candidate_ids, original_index, manifest["session_index_backup_sha256"],
+        )
         connection.execute("CREATE TEMP TABLE cleanup_candidate_ids (id TEXT PRIMARY KEY)")
         connection.executemany("INSERT INTO cleanup_candidate_ids(id) VALUES (?)", [(item,) for item in candidate_ids])
         active_job_refs = 0
@@ -658,6 +871,7 @@ def execute_cleanup(root: Path, cutoff: datetime, output_dir: Path, baseline_pat
             ).fetchone()[0]
         if active_job_refs:
             raise RuntimeError("a cleanup candidate became referenced by an agent job")
+        database_identity(state_path, state_id)
         connection.execute(
             "DELETE FROM thread_spawn_edges WHERE parent_thread_id IN (SELECT id FROM cleanup_candidate_ids) "
             "OR child_thread_id IN (SELECT id FROM cleanup_candidate_ids)"
@@ -669,25 +883,39 @@ def execute_cleanup(root: Path, cutoff: datetime, output_dir: Path, baseline_pat
             raise RuntimeError(
                 f"thread deletion count mismatch: expected {len(candidate_ids)}, got {deleted_threads}"
             )
+        database_identity(state_path, state_id)
         connection.commit()
         db_committed = True
-    except Exception:
+    except Exception as exc:
         if not db_committed:
-            connection.rollback()
-            if index_rewritten and (backup_dir / "session_index.jsonl").exists():
-                shutil.copy2(backup_dir / "session_index.jsonl", index_path)
-            for source, destination in reversed(moved):
-                if destination.exists() and not source.exists():
-                    source.parent.mkdir(parents=True, exist_ok=True)
-                    os.replace(destination, source)
+            failures = []
+            try:
+                connection.rollback()
+            except Exception as error:
+                failures.append(f"database: {error}")
+            if index_rewritten is not None:
+                try:
+                    restore_index(root, backup_dir, manifest, index_rewritten)
+                except Exception as error:
+                    failures.append(f"session_index.jsonl: {error}")
+            for source, destination, item in reversed(moved):
+                try:
+                    recheck_directories(source.parent, move_directories)
+                    recheck_directories(destination.parent, move_directories)
+                    require_quarantine_file(destination, item)
+                    move_without_overwrite(destination, source)
+                except Exception as error:
+                    failures.append(f"{item['id']}: {error}")
+            if failures:
+                raise RuntimeError(f"{exc}. Manual recovery required for " + ", ".join(failures)) from exc
         raise
     finally:
         connection.close()
 
-    for source, _ in moved:
-        remove_empty_parents(source.parent, allowed_roots)
-    state_vacuum = vacuum_and_check(state_path)
-    logs_vacuum = vacuum_and_check(logs_path, "logs")
+    for source, _, _ in moved:
+        remove_empty_parents(source.parent, allowed_roots, move_directories)
+    state_vacuum = vacuum_and_check(state_path, state_id)
+    logs_vacuum = vacuum_and_check(logs_path, database_ids[logs_path.name], "logs")
     result = {
         "status": "success",
         "started_at_utc": result["started_at_utc"],
@@ -705,57 +933,263 @@ def execute_cleanup(root: Path, cutoff: datetime, output_dir: Path, baseline_pat
         "quarantine_dir": str(quarantine),
     }
     write_json(output_dir / "result.json", result)
-    (output_dir / "SUCCESS").write_text(result["finished_at_utc"] + "\n", encoding="utf-8")
+    write_new(output_dir / "SUCCESS", result["finished_at_utc"])
     lock_path.unlink(missing_ok=True)
     return result
 
 
-def purge_quarantine(root: Path, output_dir: Path) -> dict[str, Any]:
-    root = root.resolve()
+def inspect_quarantine(output: Path, plan: dict[str, Any]) -> dict[str, list[int]]:
+    """Check every planned entry without resolving links or walking unplanned directories."""
+    quarantine = output / "quarantine"
+    directories: dict[str, list[int]] = {}
+    children: dict[Path, set[str]] = defaultdict(set)
+    files: dict[Path, dict[str, Any]] = {}
+    for item in plan["candidates"]:
+        relative = Path(item["relative_path"])
+        if (
+            relative.anchor or ".." in relative.parts or len(relative.parts) < 2
+            or relative.parts[0] not in ("sessions", "archived_sessions") or relative.suffix.lower() != ".jsonl"
+        ):
+            raise RuntimeError("unsafe quarantine candidate path")
+        path = quarantine / relative
+        if path in files:
+            raise RuntimeError("duplicate quarantine candidate path")
+        files[path] = item
+        while path != quarantine:
+            children[path.parent].add(path.name)
+            path = path.parent
+
+    if not files and os.path.lexists(quarantine):
+        raise RuntimeError("unexpected quarantine directory")
+    for directory in [*directory_chain(output), *sorted(children, key=lambda path: len(path.parts))]:
+        directories[str(directory)] = filesystem_id(directory, directory=True)
+        if directory in children and {entry.name for entry in directory.iterdir()} != children[directory]:
+            raise RuntimeError("quarantine contents do not exactly match the verified execution plan")
+    for path, item in files.items():
+        require_quarantine_file(path, item)
+    return directories
+
+
+def require_quarantine_file(path: Path, item: dict[str, Any]) -> None:
+    identity = filesystem_id(path, directory=False)
+    if identity != item.get("file_identity") or identity[2] != item["size_bytes"]:
+        raise RuntimeError(f"quarantined transcript identity changed: {item['id']}")
+
+
+def recheck_directories(directory: Path, expected: dict[str, list[int]]) -> None:
+    for ancestor in directory_chain(directory):
+        if filesystem_id(ancestor, directory=True) != expected.get(str(ancestor)):
+            raise RuntimeError("quarantine directory identity changed")
+
+
+def journal_event(journal, event: str, **details: Any) -> None:
+    journal.write(json.dumps({"event": event, "at_utc": utc_now(), **details}) + "\n")
+    journal.flush()
+    os.fsync(journal.fileno())
+
+
+def reconcile_purge(output: Path, plan: dict[str, Any], manifest: dict[str, Any]) -> dict[str, list[str]]:
+    """Report current observations only. Absence does not prove who deleted a file."""
+    observed: dict[str, list[str]] = {"absent": [], "retained": [], "unresolved": []}
+    for item in plan["candidates"]:
+        path = output / "quarantine" / item["relative_path"]
+        try:
+            recheck_directories(path.parent, manifest["quarantine_directories"])
+            require_quarantine_file(path, item)
+            state = "retained"
+        except FileNotFoundError:
+            state = "absent"
+        except (OSError, RuntimeError):
+            state = "unresolved"
+        observed[state].append(item["id"])
+    return observed
+
+
+def require_completed_run(
+    root: Path, output: Path, plan: dict[str, Any], result: dict[str, Any], manifest: dict[str, Any], plan_hash: str
+) -> None:
+    """A directory under backups is not necessarily one of our completed runs."""
+    recheck_directories(output, manifest.get("quarantine_directories", {}))
+    success = output / "SUCCESS"
+    filesystem_id(success, directory=False)
+    if (plan.get("schema_version") != 1 or plan.get("root") != str(root.resolve())
+            or result.get("status") != "success"
+            or result.get("backup_dir") != str(output / "backup")
+            or result.get("quarantine_dir") != str(output / "quarantine")
+            or manifest.get("execution_plan_sha256") != plan_hash
+            or success.read_text(encoding="utf-8").strip() != result.get("finished_at_utc")
+            or os.path.lexists(output / "cleanup.lock") or os.path.lexists(output / "FAILED.json")):
+        raise RuntimeError("output is not a completed cleanup run for this root")
+
+
+def index_thread_ids(path: Path) -> set[str]:
+    filesystem_id(path, directory=False)
+    with path.open("r", encoding="utf-8") as source:
+        return {str(json.loads(line)["id"]) for line in source}
+
+
+def check_live_state(
+    root: Path, backup_dir: Path, plan: dict[str, Any], result: dict[str, Any], manifest: dict[str, Any],
+) -> dict[str, Any]:
+    """Read fresh evidence both at restart and just before the first irreversible operation."""
+    candidates = {str(item["id"]) for item in plan["candidates"]}
+    cutoff_ms = int(datetime.fromisoformat(plan["cutoff"]).timestamp() * 1000)
+    state_path = root / "state_5.sqlite"
+    logs_path = root / "logs_2.sqlite"
+    filesystem_id(state_path, directory=False)
+    filesystem_id(logs_path, directory=False)
+    with closing(connect_readonly(backup_dir / "state_5.sqlite", immutable=True)) as backup:
+        before = {
+            str(row[0]): (row[1], row[2])
+            for row in backup.execute("SELECT id, rollout_path, updated_at_ms FROM threads")
+        }
+    with closing(connect_readonly(state_path)) as current:
+        require_tables(current, STATE_TABLES, state_path.name)
+        after = {str(row[0]): row[1] for row in current.execute("SELECT id, rollout_path FROM threads")}
+        state_integrity = current.execute("PRAGMA integrity_check").fetchone()[0]
+        state_fk_errors = len(list(current.execute("PRAGMA foreign_key_check")))
+    with closing(connect_readonly(logs_path)) as logs:
+        require_tables(logs, LOG_TABLES, logs_path.name)
+        logs_integrity = logs.execute("PRAGMA integrity_check").fetchone()[0]
+        logs_fk_errors = len(list(logs.execute("PRAGMA foreign_key_check")))
+        current_log_rows = logs.execute("SELECT COUNT(*) FROM logs").fetchone()[0]
+
+    removed = set(before) - set(after)
+    protected = set(before) - candidates
+    recent = {
+        thread_id for thread_id, (_, updated) in before.items()
+        if updated is None or int(updated) >= cutoff_ms
+    }
+    allowed = [root / "sessions", root / "archived_sessions"]
+    missing_protected_files = 0
+    redirected_protected_files = 0
+    for thread_id in protected & set(after):
+        original = root / str(before[thread_id][0])
+        current_path = resolve_rollout_path(root, str(after[thread_id]))
+        if original.resolve() != current_path:
+            redirected_protected_files += 1
+        if any(base in current_path.parents for base in allowed):
+            missing_protected_files += not current_path.is_file()
+        elif any(base in original.parents for base in allowed):
+            missing_protected_files += 1
+
+    index_path = root / "session_index.jsonl"
+    index_required = manifest["session_index_backup_sha256"] is not None
+    expected_index = index_thread_ids(backup_dir / index_path.name) - candidates if index_required else set()
+    index_present = os.path.lexists(index_path)
+    index_ids = index_thread_ids(index_path) if index_present else set()
+    result_before = result["logs_db"]["before"]["row_signature"]
+    result_after = result["logs_db"]["after"]["row_signature"]
+    checks = {
+        "removed_exactly_execution_candidates": removed == candidates,
+        "removed_count": len(removed),
+        "new_threads_after_restart": len(set(after) - set(before)),
+        "missing_protected_rows": len(protected - set(after)),
+        "missing_recent_rows": len(recent - set(after)),
+        "missing_protected_files": missing_protected_files,
+        "redirected_protected_files": redirected_protected_files,
+        "missing_required_index": index_required and not index_present,
+        "missing_protected_index_entries": len(expected_index - index_ids),
+        "candidate_files_remaining": sum(os.path.lexists(root / item["relative_path"]) for item in plan["candidates"]),
+        "candidate_index_entries_remaining": len(candidates & index_ids),
+        "state_integrity": state_integrity,
+        "state_foreign_key_errors": state_fk_errors,
+        "logs_integrity": logs_integrity,
+        "logs_foreign_key_errors": logs_fk_errors,
+        "vacuum_preserved_log_signature": result_before == result_after,
+        "current_log_rows_not_less_than_post_vacuum": current_log_rows >= result_after[0],
+    }
+    checks["live_state_valid"] = all((
+        checks["removed_exactly_execution_candidates"],
+        checks["missing_protected_rows"] == checks["missing_recent_rows"] == 0,
+        missing_protected_files == redirected_protected_files == 0,
+        not checks["missing_required_index"],
+        checks["missing_protected_index_entries"] == 0,
+        checks["candidate_files_remaining"] == checks["candidate_index_entries_remaining"] == 0,
+        state_integrity == logs_integrity == "ok",
+        state_fk_errors == logs_fk_errors == 0,
+        checks["vacuum_preserved_log_signature"],
+        checks["current_log_rows_not_less_than_post_vacuum"],
+    ))
+    return checks
+
+
+def purge_quarantine(
+    root: Path, output_dir: Path, *, approved_latest_ids: list[str] | None = None
+) -> dict[str, Any]:
     output_dir = validate_output_dir(root, output_dir, must_not_exist=False)
+    marker = output_dir / "PURGED"
+    journal_path = output_dir / "purge-journal.jsonl"
+    if os.path.lexists(marker) or os.path.lexists(journal_path):
+        raise FileExistsError("purge already started or marker present. Preserve remaining files for recovery")
     plan_path = output_dir / "execution-plan.json"
     result_path = output_dir / "result.json"
     verification_path = output_dir / "verification.json"
-    plan = json.loads(plan_path.read_text(encoding="utf-8"))
-    result = json.loads(result_path.read_text(encoding="utf-8"))
-    verification = json.loads(verification_path.read_text(encoding="utf-8"))
+    plan, plan_hash = read_artifact(plan_path)
+    result, _ = read_artifact(result_path)
+    verification, _ = read_artifact(verification_path)
     if result.get("status") != "success" or result.get("quarantine_purged_at_utc"):
         raise RuntimeError("cleanup result is not eligible for quarantine purge")
-    if not verification.get("passed"):
+    if verification.get("passed") is not True:
         raise RuntimeError("post-restart verification has not passed")
-    if verification.get("execution_plan_sha256") != sha256(plan_path):
+    if verification.get("execution_plan_sha256") != plan_hash:
         raise RuntimeError("verification does not match the execution plan")
     expected_ids = sorted(str(item["id"]) for item in plan["candidates"])
     if verification.get("candidate_ids") != expected_ids or verification.get("quarantine_mode") != "retained":
         raise RuntimeError("verification is not for the retained candidate quarantine")
 
-    quarantine = (output_dir / "quarantine").resolve()
-    expected: dict[str, dict[str, Any]] = {}
-    for item in plan["candidates"]:
-        destination = (quarantine / item["relative_path"]).resolve()
-        if not is_within(destination, [quarantine]):
-            raise RuntimeError(f"unsafe quarantine path for {item['id']}")
-        expected[str(destination).casefold()] = item
-    actual_files = [path.resolve() for path in quarantine.rglob("*") if path.is_file()] if quarantine.exists() else []
-    if {str(path).casefold() for path in actual_files} != set(expected):
-        raise RuntimeError("quarantine contents do not exactly match the verified execution plan")
-    purged_bytes = 0
-    for path in actual_files:
-        item = expected[str(path).casefold()]
-        if path.stat().st_size != item["size_bytes"]:
-            raise RuntimeError(f"quarantined transcript size changed: {item['id']}")
-        purged_bytes += path.stat().st_size
-    for path in actual_files:
-        path.unlink()
-        remove_empty_parents(path.parent, [quarantine])
-    if quarantine.exists():
-        quarantine.rmdir()
+    require_latest_approval(plan, approved_latest_ids)
+    filesystem_id(output_dir / "backup", directory=True)
+    manifest, manifest_hash = read_artifact(output_dir / "backup" / "manifest.json")
+    if (
+        verification.get("manifest_sha256") != manifest_hash
+        or manifest.get("execution_plan_sha256") != plan_hash
+        or verification.get("manifest_identity") != filesystem_id(output_dir / "backup" / "manifest.json", directory=False)
+    ):
+        raise RuntimeError("verification does not match the backup manifest")
+    require_completed_run(root, output_dir, plan, result, manifest, plan_hash)
+    directories = inspect_quarantine(output_dir, plan)
+    if directories != manifest.get("quarantine_directories"):
+        raise RuntimeError("quarantine directory identity changed")
 
-    result["quarantine_purged_at_utc"] = utc_now()
-    result["purged_transcript_bytes"] = purged_bytes
-    result["transcript_bytes_pending_purge"] = 0
-    write_json(result_path, result)
-    (output_dir / "PURGED").write_text(result["quarantine_purged_at_utc"] + "\n", encoding="utf-8")
+    quarantine = output_dir / "quarantine"
+    purged_bytes = 0
+    require_backups(output_dir / "backup", manifest)
+    live = check_live_state(root.resolve(), output_dir / "backup", plan, result, manifest)
+    if not live["live_state_valid"]:
+        raise RuntimeError("current live state failed verification. Preserve the quarantine")
+    if (
+        os.path.lexists(marker) or read_artifact(verification_path)[0] != verification
+        or read_artifact(output_dir / "backup" / "manifest.json")[1] != manifest_hash
+        or read_artifact(plan_path)[1] != plan_hash
+    ):
+        raise RuntimeError("purge marker or verification changed during preflight")
+    with journal_path.open("x", encoding="utf-8") as journal:
+        journal_event(journal, "started", execution_plan_sha256=plan_hash, candidate_ids=expected_ids)
+        try:
+            for item in plan["candidates"]:
+                path = quarantine / item["relative_path"]
+                journal_event(journal, "intent", id=item["id"])
+                recheck_directories(path.parent, directories)
+                require_quarantine_file(path, item)
+                path.unlink()
+                journal_event(journal, "deleted", id=item["id"])
+                purged_bytes += item["size_bytes"]
+            for directory in sorted(map(Path, directories), key=lambda path: len(path.parts), reverse=True):
+                if directory == quarantine or quarantine in directory.parents:
+                    recheck_directories(directory, directories)
+                    directory.rmdir()
+            recheck_directories(output_dir, directories)
+            result["quarantine_purged_at_utc"] = utc_now()
+            result["purged_transcript_bytes"] = purged_bytes
+            result["transcript_bytes_pending_purge"] = 0
+            write_json(result_path, result)
+            write_new(marker, result["quarantine_purged_at_utc"])
+            journal_event(journal, "completed", purged_bytes=purged_bytes)
+        except Exception as exc:
+            journal_event(journal, "recovery-required", error_type=type(exc).__name__,
+                          observed=reconcile_purge(output_dir, plan, manifest))
+            raise
     return result
 
 
@@ -777,7 +1211,9 @@ def main() -> int:
     mode.add_argument("--purge-quarantine", action="store_true")
     parser.add_argument("--ack-app-stopped", action="store_true")
     parser.add_argument("--ack-verified", action="store_true")
+    parser.add_argument("--approve-latest-id", action="append", help="Explicitly approved latest thread ID (repeatable)")
     parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--baseline-sha256")
     parser.add_argument("--output-dir", type=Path)
     args = parser.parse_args()
 
@@ -787,7 +1223,7 @@ def main() -> int:
         if not args.output_dir:
             parser.error("--purge-quarantine requires --output-dir")
         try:
-            result = purge_quarantine(args.root, args.output_dir)
+            result = purge_quarantine(args.root, args.output_dir, approved_latest_ids=args.approve_latest_id)
         except Exception as exc:
             print(f"purge failed: {type(exc).__name__}: {exc}", file=sys.stderr)
             return 1
@@ -798,12 +1234,12 @@ def main() -> int:
         parser.error("--cutoff is required for planning and execution")
     if not args.execute:
         plan = build_plan(args.root, args.cutoff, args.project_cwd)
-        if args.plan_output:
-            write_json(args.plan_output, plan)
+        baseline_hash = write_new_json(args.plan_output, plan) if args.plan_output else None
         print(
             json.dumps(
                 {
                     "status": "dry-run",
+                    "baseline_sha256": baseline_hash,
                     "cutoff": plan["cutoff"],
                     "candidate_count": plan["stats"]["final_candidates"],
                     "candidate_mb": round(plan["stats"]["candidate_bytes"] / 1048576, 2),
@@ -817,19 +1253,14 @@ def main() -> int:
 
     if not args.ack_app_stopped:
         parser.error("--execute requires --ack-app-stopped")
-    if not args.baseline or not args.output_dir:
-        parser.error("--execute requires --baseline and --output-dir")
+    if not args.baseline or not args.output_dir or not args.baseline_sha256:
+        parser.error("--execute requires --baseline, --baseline-sha256 and --output-dir")
     try:
-        result = execute_cleanup(args.root, args.cutoff, args.output_dir, args.baseline)
+        result = execute_cleanup(
+            args.root, args.cutoff, args.output_dir, args.baseline,
+            baseline_sha256=args.baseline_sha256, approved_latest_ids=args.approve_latest_id,
+        )
     except Exception as exc:
-        if args.output_dir and args.output_dir.exists():
-            try:
-                write_json(
-                    args.output_dir / "FAILED.json",
-                    {"status": "failed", "finished_at_utc": utc_now(), "error_type": type(exc).__name__, "error": str(exc)},
-                )
-            except Exception:
-                pass
         print(f"cleanup failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
     if result["status"] == "no-op":

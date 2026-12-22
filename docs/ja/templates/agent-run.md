@@ -1,6 +1,6 @@
 ---
 source: templates/agent-run.md
-source_blob: f4afdc0b649578db38c8a26a55c804146ba9478a
+source_blob: 3f8930f9ddc808df6fa2780da7deec981eb29040
 canonical: false
 ---
 
@@ -22,19 +22,17 @@ Phase: `intake | scouting | planning | debugging | implementation | verification
 
 ## Expected Outcome and Evidence
 
-<期待結果と確認方法。複雑な作業では条件ごとに表を使う>
+<期待結果と確認方法。複雑な作業では ID | Acceptance criterion | Evidence | Status の4列表を使う>
 
 ## Skills Used
 
-| Skill | Purpose | Observable effect | Evidence |
-| --- | --- | --- | --- |
-| `<スキル名>` | <目的> | <変化> | <確認結果や成果物> |
+- <スキル名>: <効果と証拠。該当なしは行全体を「- None」にする>
 
 ## Verification
 
-- Test: <コマンドや確認手段、結果、対象版、未確認の範囲>
+- Required: pending | <コマンドや確認手段> | <対象版や差分>
 - Readiness: `not-ready`
-- Residual risk or skipped optional evidence: <リスクと担当者、またはなし>
+- Residual risk or skipped optional evidence: none
 
 ## Current State
 

@@ -1,6 +1,6 @@
 ---
 source: skills/codex-field-investigation-loop/SKILL.md
-source_blob: 1647fbdccedb31d4e3d90a2d9a69293ceb025a2d
+source_blob: a59a39cc7ddaaf297938009eecd9aec70e53dd96
 canonical: false
 ---
 
@@ -12,9 +12,11 @@ canonical: false
 
 運用・device 障害を繰り返し観測し、調査継続や引き継ぎのため証拠と仮説の durable state が必要な場合に使う。
 
-## 基本方針
+## 記録方法を選ぶ
 
-調査状態は chat ではなく investigation state bundle を正本にする。chat と `workbook.xlsx` は一時的な view として扱い、意味のある観測があったら text bundle を先に更新する。
+既存の調査一式がある場合、引き継ぎをまたぐ監視、複数システムの調査、監査や帳票の依頼には短時間でも詳細手順を優先する。既存の観測は一度だけ引き継ぐ。調査ファイルを正本とし、作業ノートが必要なら8見出しと監査時のスキル表を維持する。詳細は参照先を示して重複を避ける。
+
+それ以外の短い調査は、作業ノートが必要なときはそこに、不要なら回答に記録する。対象、時刻付きの観測、推論、次に安全に試せること、承認範囲、未確定の原因を残す。操作前に証拠を保存し、実環境では `codex-cloud-ops-intake` を使う。承認を記録し、復旧と原因の特定を区別する。継続観測や調査の拡大が必要になったら、これらを詳細手順へ引き継ぐ。
 
 ## Core Loop
 
@@ -34,7 +36,7 @@ canonical: false
 
 4. **Hypothesize**
    - `references/hypothesis-loop.md` を読む。
-   - active hypothesis は 2-5 個に保つ。
+   - 根拠のある仮説だけを残す。数合わせで増やさない。
    - 仮説は「原因が真なら、probe で特定の observable result が出る」という falsifiable な形で書く。
 
 5. **Probe**
@@ -66,7 +68,7 @@ investigation state bundle を作成または再構成する前に `references/i
 bundle directory は最も永続的で自然な場所に作る。各 investigation が1つの durable bundle を持ち、繰り返し発生する incident が衝突しないよう、leaf directory は `YYYYMMDD-HHMM-<short-task>` という timestamp 付き名前にする。
 
 - Repository investigation: repo の documented notes location、慣習がなければ `docs/investigations/YYYYMMDD-HHMM-<short-task>/`。
-- Non-repository investigation: `$HOME/.codex/runs/<topic>/YYYYMMDD-HHMM-<short-task>/`。
+- Non-repository investigation: `CODEX_HOME`（既定は `~/.codex`）配下の `runs/<topic>/YYYYMMDD-HHMM-<short-task>/`。
 - Long-running work: user の run-note convention があればそれに合わせる。
 
 canonical files:
@@ -107,7 +109,7 @@ Codex が編集する正本には text files を使い、人間の review には
 
 ## Subagents
 
-調査が nontrivial、広範囲、または assumption-heavy な場合は subagents を使う。
+許可されていて、独立した検証に利点があるときだけ委譲する。
 
 適した subagent task:
 

@@ -18,7 +18,7 @@ Read and follow [`../../rules/development-workflow.md`](../../rules/development-
 
 ## Composition
 
-Use when the work is broad enough to need explicit slices, usually after `codex-repo-scout` if repository context is missing. Hand off to `codex-implementation` for actual edits. For bugs, let `codex-debug-discipline` find the cause before slicing implementation work.
+Use `codex-repo-scout` only for unresolved boundaries and `codex-debug-discipline` only for uncertain causes. Hand off durable edits to `codex-implementation`.
 
 ## Planning Steps
 

@@ -1,6 +1,6 @@
 ---
 source: skills/codex-task-intake/SKILL.md
-source_blob: 06498b80cea7d899d3762988074221d8135ca207
+source_blob: 999e3c34b0ebdc2cde9cfeb247dac3707c6197b0
 canonical: false
 ---
 
@@ -10,22 +10,6 @@ canonical: false
 
 ## 目的
 
-誤った前提が target、safety boundary、external effect、deliverable を重要に変え、available context から安全に解決できない場合だけ、その曖昧さを1つ解消する。routine work の default entry point にはしない。
+通常は共通の開発ルールと現在の指示で判断する。対象や権限に関する資料が矛盾するときに、対象、許可範囲、成果を左右する判断を特定する。根拠を安全に照合し、残った判断だけを尋ねたら作業へ移る。過去の作業ノートは承認の代わりにならない。
 
-## 共通開発契約
-
-開発作業では `rules/development-workflow.md` に従う。repository trust、worktree preservation、evidence、mutation approval は intake 内で再定義しない。
-
-## Narrow Gate
-
-1. intended outcome を1文で述べる。
-2. 結果を重要に変える unresolved decision/risk を1つ特定する。
-3. existing instructions または safe read-only context から可能なら解決する。
-4. consequential guess が必要な場合だけ簡潔な質問を最大1つ行う。
-5. target と authority が明確になったら、自然に適用される task workflow へ進む。
-
-実環境の cloud/infrastructure、live database の操作、deployment/migration 実行では `codex-cloud-ops-intake` で target identity と approval scope を確立する。ローカル file 編集や使い捨て fixture test だけでは、この gate は発火しない。
-
-## Stop Condition
-
-execution path が安全で materially unambiguous になったら即座に intake を終了する。user が求めない限り classification table や fixed output shape を作らない。
+実環境、データベースの運用、デプロイ、移行には `codex-cloud-ops-intake` を使う。

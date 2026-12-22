@@ -1,6 +1,6 @@
 ---
 source: rules/long-running-workflow.md
-source_blob: 2a27407c788c954226000d68500473ac8ebf7a99
+source_blob: 0ea4405bed5fdc962d54c4b9954898322bcf51ef
 canonical: false
 ---
 
@@ -16,19 +16,34 @@ canonical: false
 
 - 再開や再発時は対象プロジェクトのファイル名を作業名・課題番号・日付で絞り、関連する記録の現状、引き継ぎ、検証欄を読む。リポジトリと最新の事実を再確認する。過去の記録自体に操作を許可する効力はない。
 - 必須の8見出しは各1行でもよい。複雑・高リスクの作業では `Expected Outcome and Evidence` に `ID | Acceptance criterion | Evidence | Status` の表を置く。調査、計画、判断、変更の詳細は後で必要な場合に追加する。再開時に過去の記録を消さない。
-- `## Skills Used` は実際に適用したスキルごとに1行。`plugin:skill` を含む正式名、目的、観察した効果、具体的な証拠を残す。確認しただけのものは含めず、該当なしは `| None | — | — | — |` とする。
+- `## Skills Used` には作業に影響したスキルだけを正式名で1行ずつ記す。例は `- plugin:skill: テストケースAで項目の漏れを検出。`。該当なしは `- None`。監査や比較では次の表を使い、該当なしは `| None | — | — | — |` とする。
 - 範囲、段階、前提、判断、証拠が変わった時点、重要な編集・検証後、中断・引き継ぎ前に更新する。関連する確認はまとめ、対象版や差分、結果、限界、成果物の場所を示す。生ログ、会話、秘密情報、不要な識別子は残さない。
 - 比較や費用が重要な作業では、必要に応じて `## Measurements` に作業分類・難易度、実際のモデル・推論強度、委譲数、計測範囲と秒数、入力・キャッシュ・出力トークン、手戻りを記載する。出典、親と子の集計範囲を明記し、不明値は `unknown` とする。ノートの更新時刻から所要時間を推定せず、読み込みだけを適用実績に含めない。
 
+| Skill | Purpose | Observable effect | Evidence |
+| --- | --- | --- | --- |
+| `<スキル名>` | <目的> | <変化> | <確認結果や成果物> |
+
 ## 記録の整合性
 
-完了判定・中断・引き継ぎ前に更新時刻を直し、Phase を1つ選んで仮の文言を取り除く。`## Verification` に次のいずれかを1行だけ記載する。
+完了判定・中断・引き継ぎ前に更新時刻を直し、Phase を1つ選んで仮の文言を取り除く。`## Verification` では最終結果を先頭に置き、コマンドと対象版を分ける。各欄に含まれる縦棒は `\|` と書く。
+
+```markdown
+- Required: passed | pwsh test.ps1 | パーサー修正後の作業ツリー
+- Optional: skipped | リモートCI | PR作成前
+- Readiness: conditionally-ready
+- Residual risk or skipped optional evidence: PR作成時に担当者がCIを確認する。
+```
+
+必須の確認は `pending` から始める。`ready` と `conditionally-ready` は必須の確認が1件以上あり、すべての必須確認と受け入れ条件の結果が `passed` の場合に限る。`Optional` は任意と明示された確認にだけ使う。判定は次のうち1行だけを記載する。
 
 - `- Readiness: not-ready` は必須の証拠が不足、失敗、または重大な未解決事項がある場合。
-- `- Readiness: conditionally-ready` は必須の確認が済み、任意の確認や受容済みのリスクが残る場合。`Residual risk or skipped optional evidence` に詳細と解消方法または担当者を記載する。
+- `- Readiness: conditionally-ready` は必須の確認が済み、任意の確認や受容済みのリスクが残る場合。
 - `- Readiness: ready` は開発ルールを満たし、必須の未完了事項がない場合。
 
-途中の失敗と最終結果を区別する。信頼済みのリポジトリに検査ツールがあれば実行して結果を残す。書式検査とは別に情報の鮮度を確認する。
+検証欄では上記の書式を使う。`Required` か `Optional` が1行でもあれば、必須成功に数えるのは明示した `Required` のみ。確認方法と対象版に `none` や `N/A` は使わない。任意の `skipped`、`pending` は `Residual risk or skipped optional evidence` にリスクと次の対応または担当者を記す。任意の `failed`、`blocked`、`partial` は、権限者が受容した検証の行ごとに `| Accepted by 承認者 | リスクと次の対応` を追記する。受容はその行だけに適用する。すべての残余リスクを各行に記録できた場合、残余リスク欄は省略するか `none` のままでよい。いずれも `conditionally-ready` とする。受容がない場合や必須の成果に影響する場合は `not-ready` とする。記録自体に承認の効力はない。
+
+途中の失敗と最終結果を区別する。古い記録を再開するときは、結果が曖昧な確認欄を結果が先頭の書式に直す。信頼済みのリポジトリに検査ツールがあれば実行して結果を残す。書式検査とは別に情報の鮮度を確認する。
 
 ## 引き継ぎと再開
 

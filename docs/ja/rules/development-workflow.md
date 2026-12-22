@@ -1,6 +1,6 @@
 ---
 source: rules/development-workflow.md
-source_blob: e7dc6fb9ee278b1c0097f0ac70b282e370c276fb
+source_blob: 4e51c7821be38e86c7fce4da061c1ad749af0dc8
 canonical: false
 ---
 
@@ -20,6 +20,8 @@ canonical: false
 4. 既存 test と現在挙動。これらは証拠だが、自動的な最上位 authority ではない。
 
 重要な競合を推測で解消せず、その挙動を所有する authority の判断を得る。
+
+適用する指示と既存の変更を確認する。変更範囲、周辺の実装例、検証方法がそろったら調査を終える。不明点が残る場合は、必要な範囲だけを安全に追加確認する。
 
 ## 実装中のフィードバック
 

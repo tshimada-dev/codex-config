@@ -1,6 +1,6 @@
 ---
 source: skills/codex-plan-slices/SKILL.md
-source_blob: cf33b6ca09c0cce2e9f29fd675a7da77fda6707c
+source_blob: c17a105711085fd616e3e9f70c9fd4b60a5f9083
 canonical: false
 ---
 
@@ -16,7 +16,7 @@ canonical: false
 
 `rules/development-workflow.md` に従い、期待結果、non-goals、authority conflict、acceptance criteria と evidence を planning artifact に保持する。
 
-explicit slice が必要な広さの作業で使い、repository context が不足する場合は通常 `codex-repo-scout` の後に使う。恒久 edit は `codex-implementation` に渡す。
+境界が不明な場合だけ `codex-repo-scout`、原因が不明な場合だけ `codex-debug-discipline` を使う。恒久的な変更は `codex-implementation` に渡す。
 
 ## Planning Steps
 

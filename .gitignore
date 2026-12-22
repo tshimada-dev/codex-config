@@ -1,4 +1,7 @@
-.env
+# Dotenv files, including named environments and editor backups.
+.[eE][nN][vV]*
+*.[eE][nN][vV]
+*.[eE][nN][vV][!a-zA-Z0-9]*
 *.secret.*
 *.local.*
 *.log

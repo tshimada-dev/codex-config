@@ -30,6 +30,16 @@ function Assert-ExecPolicyDecision {
 }
 
 foreach ($command in @(
+    , @("git", "-C", "repo", "push")
+    , @("git", "-c", "color.ui=false", "push")
+    , @("git", "--no-pager", "-C", "repo", "diff")
+    , @("git", "push")
+    , @("kubectl", "--context", "example", "delete", "pod", "example")
+    , @("kubectl", "--context=example", "-n", "example", "apply", "-f", "demo.yaml")
+    , @("kubectl", "delete", "pod", "example")
+    , @("terraform", "-chdir=example", "plan")
+    , @("terraform", "-chdir=example", "apply")
+    , @("terraform", "plan")
     , @("npm", "run", "build")
     , @("npm", "run", "lint")
     , @("npm", "run", "typecheck")

@@ -1,6 +1,6 @@
 ---
 source: skills/codex-field-investigation-loop/references/hypothesis-loop.md
-source_commit: e5e94281a1ddd5da7ee18af955acae50319ce47b
+source_blob: 4201982717ca4c33ec0fa1f424741218ada86104
 canonical: false
 ---
 
@@ -12,17 +12,17 @@ investigation state bundle を memory として使う。chat summary と generat
 
 ## Loop Shape
 
-1. 最新の `STATE.md`、`checks.csv`、`command-log.jsonl`、`hypotheses.csv`、`timeline.csv`、`connections.csv` を読む。
-2. 現在最も強い 2-5 個の hypothesis を特定する。
+1. 開始・再開時は調査記録全体を確認する。継続中は現在の仮説と関係する観測結果、前回からの変更だけを読む。
+2. 現時点の観測に根拠がある有力な仮説を絞る。
 3. 次に test する hypothesis を1つ選ぶ。
 4. 最小で安全な probe を定義する。
 5. probe を実行するか、user に実行してもらう。
 6. raw-safe な result summary を `command-log.jsonl` に append する。
-7. `checks.csv`、`hypotheses.csv`、`timeline.csv`、`STATE.md` の current status を更新する。
+7. 結果が変わった記録だけを更新する。
 8. spreadsheet review が有用なときは `workbook.xlsx` を再生成する。
 9. 繰り返す。
 
-parent context が不足している場合は、step 5 と最初の interpretation pass を subagent に委任する。Parent は引き続き safety approval、final interpretation、canonical state updates を所有する。
+委譲の許可があり、親のコンテキストが不足している場合は、手順5と初回の解釈をサブエージェントに任せることを検討する。安全上の承認、最終判断、正本の更新は親が担う。
 
 ## Hypothesis Format
 
@@ -46,12 +46,12 @@ Network problem.
 
 ## Subagent Prompts
 
-investigation state に independent review ができるだけの observation がある場合、または特定の hypothesis を独立に verify できる場合は subagents を使う。bundle path または compact export と narrow task を渡す。望ましい結論は渡さない。
+委譲が許可され、独立したレビューに十分な観測結果があるか、特定の仮説を独立に検証できる場合は、サブエージェントの利用を検討する。調査記録のパスか要点をまとめた資料を渡し、依頼範囲を絞る。望ましい結論は伝えない。
 
 prompt 例:
 
 ```text
-Use the investigation state bundle at <path>. Review `STATE.md`, `checks.csv`, `command-log.jsonl`, `hypotheses.csv`, `timeline.csv`, and `connections.csv`. Identify assumptions that may be wrong, propose 3-5 falsifiable hypotheses, and recommend the next safest probes. Do not request destructive or production-mutating actions.
+Use the investigation state bundle at <path>. Review `STATE.md`, `checks.csv`, `command-log.jsonl`, `hypotheses.csv`, `timeline.csv`, and `connections.csv`. Identify assumptions that may be wrong, propose only falsifiable hypotheses supported by the observations, and recommend the next safest probes. Do not request destructive or production-mutating actions.
 ```
 
 Hypothesis verification prompt:
@@ -88,14 +88,7 @@ hypothesis verification tasks では、次の evidence packet を返させる。
 
 ## Updating After A Probe
 
-各 probe の後に行うこと:
-
-- `command-log.jsonl` entry を1つ append する。
-- 関連する `checks.csv` の status と result を更新する。
-- 影響を受けた `hypotheses.csv` の各 row を更新する。
-- material event について `timeline.csv` row を追加する。
-- current status と next action で `STATE.md` を更新する。
-- human-readable spreadsheet view が必要な場合は `workbook.xlsx` を再生成する。
+実行記録を追記し、変化のあった確認結果と仮説だけを更新する。重要な出来事は `timeline.csv` に残す。状況や次の確認事項が変わったら `STATE.md` を更新し、引き継ぎ前に内容を照合する。
 
 subagent が probe を実行した場合は、まず evidence packet を review する。Parent Codex が interpretation を採択するか決め、accepted updates を canonical files に反映する。
 

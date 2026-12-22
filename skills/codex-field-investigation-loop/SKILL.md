@@ -5,9 +5,11 @@ description: Investigate operational or device faults across repeated observatio
 
 # Codex Field Investigation Loop
 
-Use this skill to make Codex a reliable incident investigator: cautious with production, explicit about evidence, humble about assumptions, and persistent about updating state after every probe.
+## Choose one record
 
-Use an investigation state bundle as the canonical source of truth. Treat chat and generated workbooks as transient views; after each meaningful observation, update the text bundle first.
+Use the full loop for an existing bundle, monitoring across handoffs, multiple systems or an audit/workbook request, even for short tasks. Carry forward prior observations once. Keep investigation details in the bundle. When a run note is due, retain its eight headings and the audit table where applicable. Link to the bundle instead of copying the investigation history. Keep chat and spreadsheet views secondary.
+
+Only for other short, bounded investigations, use the current run note or a concise response if no note is due. Record the target, timestamped observation, inference, next safe probe, approval boundary and any unresolved cause. Preserve evidence before intervention. Use `codex-cloud-ops-intake` before live operations. Record authorization and distinguish recovery from root cause. If repeated observation or escalation becomes necessary, carry these facts into the full loop.
 
 ## Core Loop
 
@@ -27,7 +29,7 @@ Use an investigation state bundle as the canonical source of truth. Treat chat a
 
 4. **Hypothesize**
    - Read `references/hypothesis-loop.md`.
-   - Keep 2-5 active hypotheses.
+   - Keep only plausible hypotheses. Never invent alternatives to fill a quota.
    - Write each hypothesis in falsifiable form: if the cause is true, a probe will show a specific observable result.
 
 5. **Probe**
@@ -59,7 +61,7 @@ Read `references/investigation-state.md` before creating or reorganizing an inve
 Create the bundle directory in the most relevant durable location. Use a timestamped leaf directory named `YYYYMMDD-HHMM-<short-task>` so each investigation has one durable bundle and repeated incidents do not collide.
 
 - Repository investigations: under the repo's documented notes location, or `docs/investigations/YYYYMMDD-HHMM-<short-task>/` when no convention exists.
-- Non-repository investigations: under `$HOME/.codex/runs/<topic>/YYYYMMDD-HHMM-<short-task>/`.
+- Non-repository investigations: under `runs/<topic>/YYYYMMDD-HHMM-<short-task>/` in `CODEX_HOME` (default `~/.codex`).
 - Long-running work: align with the user's run-note convention if one exists.
 
 Use these canonical files:
@@ -92,7 +94,7 @@ Prefer text files for Codex edits and XLSX for human review.
 
 ## Subagents
 
-Use subagents when the investigation is nontrivial, broad, or assumption-heavy.
+Delegate only when authorized and independent probes justify it.
 
 Good subagent tasks:
 
