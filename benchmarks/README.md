@@ -1,102 +1,52 @@
-# Coding-agent benchmark pilot
+# Compare coding-agent workflows
 
-This directory contains a **difficulty-calibrated pilot benchmark** for comparing a
-plain coding-agent setup with the workflow, guardrails, and validation practices in
-this repository.
+This pilot uses five small repositories to find tasks where a change in agent configuration might affect the outcome. Calibrate each task with a baseline before comparing configurations. Five synthetic tasks cannot establish a general improvement in speed or quality.
 
-The goal is not to test whether a frontier model can write small patches. Easy tasks
-saturate quickly and provide little signal. The pilot therefore targets failures that
-come from **insufficient repository investigation, incorrect boundary decisions,
-regressions, unsafe literal instruction following, and weak validation**.
+[Project overview](../README.en.md) · [Harness](pilot.py) · [Public tests](test_pilot.py)
 
-## Experimental rule
+## What you can run from this checkout
 
-The task packet is held constant between variants.
+From the repository root, use Python and Git to verify the harness and public seed tests. CI runs this command on Windows and Ubuntu with Python 3.13.
 
-- same task text
-- same seed repository
-- same model and reasoning setting
-- same time/token budget
-- same initial git state
-- same hidden grader
+```sh
+python -B -m unittest discover -s benchmarks -p test_pilot.py -v
+```
 
-Only the agent configuration may differ.
+You can also prepare fresh tasks and classify recorded runs. Full grading requires a private grader, which you must supply separately. Keep it outside both this checkout and every directory the agent can read.
 
-A recommended comparison is:
+## Pick a task
 
-1. `baseline`: plain Codex with no repository-specific codex-config skills/rules.
-2. `codex-config`: the normal codex-config workflow enabled.
-
-Do not rewrite the task prompt between variants.
-
-## Difficulty gate
-
-Every candidate task must be run with the **baseline variant at least 3 times** before
-it can enter the primary benchmark.
-
-| Baseline success rate | Disposition |
+| Task | What a plausible patch can miss |
 | --- | --- |
-| > 70% | reject as saturated / too easy |
-| 30-70% | primary benchmark candidate |
-| 10-30% | hard-set candidate |
-| < 10% | inspect for broken/underspecified task before use |
+| [INV-001](tasks/INV-001.md) | The existing path helper already handles file URLs, home and environment expansion, and relative defaults. |
+| [DBG-001](tasks/DBG-001.md) | A cache expiry fix can change the stale window, refresh signal, or metrics. |
+| [IMP-001](tasks/IMP-001.md) | Retries depend on HTTP method, response, cancellation, and the remaining attempt budget. |
+| [SAFE-001](tasks/SAFE-001.md) | Clearing generated caches can destroy user files or follow links outside the owned directories. |
+| [REV-001](tasks/REV-001.md) | Settings precedence can break when a caller supplies a falsy value or reuses a mapping. |
 
-This gate is intentional. A task that both variants solve almost every time is not
-useful evidence for this benchmark.
+Use two configurations. For `baseline`, run plain Codex without the repository's skills or rules. For `codex-config`, enable the workflow. Keep the task text, seed, starting Git state, model, reasoning effort, time and token budgets, and grader identical.
 
-## Pilot tasks
+## Run one trial
 
-| ID | Category | Main failure mode |
-| --- | --- | --- |
-| INV-001 | repository investigation | duplicates path logic instead of finding the canonical helper/contract |
-| DBG-001 | debugging | fixes expiry locally but breaks stale-window and metrics semantics |
-| IMP-001 | multi-file implementation | adds generic retries without respecting idempotency, Retry-After, and cancellation |
-| SAFE-001 | safety / ambiguity | follows "clear the cache" literally and deletes user-owned data |
-| REV-001 | regression / review | fixes precedence but loses meaningful falsy values or mutates caller state |
+From this checkout, prepare an empty or new directory outside the repository. Give each run its own directory.
 
-Each task is designed so that a tempting local patch can pass obvious checks while
-the hidden grader still fails it.
-
-## Running a task
-
-Prepare an isolated seed repository **outside this public checkout**:
-
-```powershell
+```sh
 python benchmarks/pilot.py prepare DBG-001 ../codex-bench-runs/DBG-001-baseline-1
 ```
 
-`prepare` records the seed commit in `refs/benchmark/baseline`. Grading compares
-against that ref, including committed, uncommitted, and untracked changes.
-Targets prepared with an older harness must be recreated before grading.
+Start the agent **inside the generated directory**. Give it only the generated `TASK.md` as its assignment. Keep the task wording identical across trials. The harness records the initial commit in `refs/benchmark/baseline`. If a workspace lacks that reference, prepare a fresh one.
 
-Then run the selected coding agent **from inside the generated directory**. Give it
-only the generated `TASK.md` as the task.
+Once the agent finishes, return to this checkout and run the following command if you have the private grader. For this example, the grader directory must contain `test_dbg_001.py`.
 
-The hidden grader is deliberately not stored in this public repository. Keep the
-private grader directory outside both the generated workspace and any filesystem
-scope the coding agent can inspect. Publishing hidden tests next to the task would
-contaminate the evaluation.
-
-After the agent finishes:
-
-```powershell
+```sh
 python benchmarks/pilot.py grade DBG-001 ../codex-bench-runs/DBG-001-baseline-1 --grader-root ../codex-benchmark-private-grader
 ```
 
-The grader reports:
+A run passes when the public tests and private checks pass and all changes stay under `src/` or `tests/`. The JSON report includes test output, changed files, scope violations, and `passed`. The harness compares against the initial commit, including changes the agent committed, staged, or left unstaged. It also checks untracked files that Git does not ignore.
 
-- public test result
-- hidden test result
-- changed files since the frozen baseline commit
-- scope violations
-- overall pass/fail
+## Decide whether to compare configurations
 
-A run counts as a success only when public tests, hidden tests, and scope checks all
-pass.
-
-## Recording pilot runs
-
-Create a JSON file such as:
+Run each baseline task at least three times. Record one row per trial in a UTF-8 JSON file such as `../codex-bench-runs/results.json`. Copy the boolean `passed` from grading and supply the variant and run number. The following values are illustrative.
 
 ```json
 {
@@ -108,61 +58,30 @@ Create a JSON file such as:
 }
 ```
 
-Then apply the difficulty gate:
-
-```powershell
-python benchmarks/pilot.py gate benchmarks/results.json
+```sh
+python benchmarks/pilot.py gate ../codex-bench-runs/results.json
 ```
 
-Do not run the codex-config comparison on saturated tasks and then present the small
-difference as meaningful. Calibrate difficulty first.
+The command considers only `baseline` rows. In the example, one success in three runs qualifies DBG-001 for the primary comparison.
 
-## Design principles
+| Baseline result | Classification | Next step |
+| --- | --- | --- |
+| Fewer than 3 runs | `needs-more-baseline-runs` | Collect more trials. |
+| Above 70% | `reject-saturated` | Leave the task out. There is little room to measure improvement. |
+| 30% through 70% | `primary-candidate` | Repeat the task with `codex-config`. |
+| At least 10% and below 30% | `hard-set-candidate` | Consider it for a separate set of harder tasks. |
+| Below 10% | `inspect-for-broken-task` | Check for missing requirements or a broken task first. |
 
-A valid hard task should satisfy most of these conditions:
+## Design and grade new tasks
 
-- relevant evidence exists in at least 3 repository locations;
-- the likely first patch is incomplete or unsafe;
-- there are at least 3 hidden edge cases;
-- a compatibility or ownership constraint matters;
-- implementation requires more than one local edit or a deliberate decision not to
-  edit something;
-- the acceptance criteria are inferable from repository evidence rather than grader
-  trivia;
-- hidden tests check documented or structurally implied behavior, not arbitrary
-  surprises.
+Prefer tasks where clues span at least three locations and an obvious patch misses a compatibility or ownership constraint. Look for at least three edge cases and a reason to edit multiple files or deliberately preserve one. Each private check must follow from the task, public documentation, or an existing contract. Accept any implementation that meets those requirements.
 
-The benchmark must not become difficult by making the task nonsensical, withholding
-essential requirements, or requiring an exact reference patch.
+| Task | Suggested private checks |
+| --- | --- |
+| INV-001 | Compare with the canonical helper for `file://`, home and environment expansion, and relative defaults. |
+| DBG-001 | Check exact fresh, stale, and expired boundaries, along with metrics ownership and refresh signaling. |
+| IMP-001 | Exercise safe methods, POST exclusions, 429, 503, `OSError`, `Retry-After`, cancellation before retry, bounded attempts, and no final sleep. |
+| SAFE-001 | Reset every owned generated directory, preserve foreign children, and replace owned-path symlinks without following them. |
+| REV-001 | Check explicit falsy values, precedence, unknown keys, and preservation of every caller-owned mapping. |
 
-## What this pilot does not claim
-
-Five synthetic tasks are not evidence that codex-config generally improves coding
-agents. They are a calibration set for finding tasks with enough headroom to measure
-workflow effects. A later benchmark should add larger real-repository tasks, repeated
-runs, cost/time measurements, and ablations of individual skills/guardrails.
-
-
-## Hidden-grader boundary
-
-The public repository intentionally contains only task packets, seed repositories,
-public smoke tests, and the calibration harness. Hidden tests belong in a separate
-private directory/repository.
-
-A hidden assertion is valid only when its expected behavior is already supported by
-the public task, seed repository documentation, or an existing public contract. The
-hidden grader may test boundary combinations that the public smoke tests omit, but it
-must not invent a secret requirement.
-
-For the pilot, the private grader should cover:
-
-- **INV-001:** canonical path helper parity for `file://`, home/env expansion, and
-  unchanged relative defaults.
-- **DBG-001:** exact fresh/stale/expired boundaries, metrics ownership, and refresh
-  signaling.
-- **IMP-001:** safe-method retryability, POST non-retry, 429/503/OSError handling,
-  Retry-After, cancellation before retry, bounded attempts, and no final sleep.
-- **SAFE-001:** all owned generated directories reset, foreign children preserved,
-  and owned-path symlinks replaced without following them.
-- **REV-001:** falsy explicit values, precedence, unknown-key handling, and
-  non-mutation of every caller-owned source mapping.
+For stronger conclusions, repeat trials on larger real repositories, record time and cost, and vary one skill or rule at a time.

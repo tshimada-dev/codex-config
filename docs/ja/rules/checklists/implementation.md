@@ -4,6 +4,8 @@ source_blob: a12f1a710f9c7ca6f5ecfb1d4c77bd18a46697e4
 canonical: false
 ---
 
-# Implementation Checklist 日本語参考訳
+# 実装時の確認項目
 
-確認項目は [codex-implementation](../../skills/codex-implementation.md) に集約した。該当する場合に参照する。信頼、範囲、検証の判断は[共通の開発ルール](../development-workflow.md)に従う。すでに内容を把握していれば、この互換用の案内を読み直す必要はない。
+実装時の確認項目は[codex-implementation](../../skills/codex-implementation.md)にまとめています。スキルの適用条件に当てはまるときに参照してください。
+
+リポジトリを信頼できるか、どこまで変更し、どう検証するかは[開発の共通ルール](../development-workflow.md)に従って判断します。従来のリンクからも参照できるように、このページを残しています。必要な指示をすでに読み込んでいれば、ここを経由する必要はありません。

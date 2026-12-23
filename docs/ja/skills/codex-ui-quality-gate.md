@@ -6,45 +6,46 @@ canonical: false
 
 # codex-ui-quality-gate 日本語参考訳
 
-この文書は `skills/codex-ui-quality-gate/SKILL.md` の日本語参考訳です。Codex が実行時に読む canonical な定義は英語版です。
+Codexが実行時に参照するのは[英語版のSKILL.md](../../../skills/codex-ui-quality-gate/SKILL.md)です。
 
-## 目的
+## UIを確認するタイミング
 
-frontend、CSS、layout、responsive behavior、canvas/WebGL、images、animations、forms、navigation、accessibility など、視覚確認が必要な変更を browser-based checks で検証する。
+フロントエンドを変更した後、ユーザーへの最終報告の前に、ブラウザで表示と操作を確認します。CSSやレイアウト、レスポンシブ表示、画像、アニメーション、フォーム、画面遷移、アクセシビリティなどが対象です。
 
-## 共通開発契約
+[共通の開発ルール](../rules/development-workflow.md)に従って、統合後の画面を期待する動作や受け入れ条件と照合します。製品に残す修正は[codex-implementation](codex-implementation.md)が担当します。
 
-`rules/development-workflow.md` に従う独立 verification gate として、expected outcome と acceptance criteria に対して統合結果を確認する。恒久的な product edit は `codex-implementation` が所有する。
+## ブラウザと画面サイズの選び方
 
-## Verification Steps
+アプリに開発サーバーが必要なら、起動済みのものを使うかローカルで起動してください。対象のURLをブラウザプラグインやCodex内蔵ブラウザで開いてください。環境に応じてPlaywrightや、インストール済みのChromeとPuppeteerも使えます。ブラウザを利用できない場合の最終手段は、DOMとCSSの静的な確認です。
 
-1. app の起動方法と target route を確認する。
-2. Browser plugin / Codex in-app browser など最適な browser path で relevant page を開く。
-3. 製品の supported devices と変更の影響から viewport を選ぶ。desktop/mobile 対応の responsive surface は両方、desktop 専用品は対応 desktop のみ確認する。局所的な見た目の変更で無関係な device/route へ広げない。
-4. console errors、network failures、layout overflow、text clipping、interaction behavior を見る。
-5. 変更が影響する UI state、empty/loading/error state、interaction を確認する。静的 content のみなら visual inspection でよく、無関係な interaction を強制しない。
-6. 恒久修正が必要な finding は evidence とともに `codex-implementation` へ戻し、修正後に gate を再実行する。戻した finding が未検証のまま pass にしない。
+製品の対応端末と変更の影響から、確認する表示領域のサイズを決めます。PCとモバイルの両方に対応する画面なら、例えば`1280x800`と`360x720`で確認します。PC専用の製品なら対応するPCの画面だけで構いません。モバイルのエミュレーション設定によってCSS上の表示領域が変わり、実機にない問題が生じたり、逆に問題を見落としたりする場合があります。
 
-局所的な変更は直接確認する。委譲が許可され、担当者がブラウザを使えて分担に利点がある場合に限り、独立した画面や端末の確認を任せる。
+局所的な変更は、影響を受ける画面と端末に絞って直接確認します。委譲が許可され、担当者がブラウザを使えて分担に利点がある場合は、独立した画面や端末の確認を任せても構いません。URL、表示サイズ、変更箇所、試す操作、記録の保存方法を伝え、表示や操作の結果とコンソールの状態を報告してもらいます。品質の判定と追加修正の要否は親エージェントが決めます。
 
-最終 UI、関連 environment、supported targets、expected states が変わらなければ、共通契約に従って記録済み browser evidence を再利用する。修正後は影響する state/viewport と無効化された check を再実行し、報告 phase に移るだけで無影響の確認を繰り返さない。
+## 表示と操作の確認
 
-## Browser Probes
+まず、レイアウトのずれや文字の重なり、見切れ、明らかなコントラスト不足がないかを調べてください。コンソールのエラーや警告、通信の失敗も確認してください。
 
-必要に応じて以下を確認する。
+| 確認箇所 | 確認方法 |
+| --- | --- |
+| ページ全体の横方向のはみ出し | `document.documentElement.scrollWidth > window.innerWidth`が真か調べる |
+| 主要な要素内のはみ出し | 各要素で`scrollWidth > clientWidth`が真か調べる |
+| 変更した要素の位置 | 要素の外接矩形が表示領域を越えていないか確認する |
+| 通常のDOMによる画面 | ツールが対応していれば、変更の影響を受ける各サイズで画面を保存するか表示を確認する |
+| Canvas、WebGL、地図、生成した画像など | 描画結果が空白になっていないか、意図した範囲が画面に収まるか確かめる |
 
-- route と viewport
-- overflow status
-- console status
-- interaction tested
-- screenshot path only if intentionally kept
+挙動や状態に応じた表示を変更した場合は、キーボードやポインターで該当する操作を試します。読み込み中、データが空のとき、エラー時、成功時のうち、影響を受ける状態を確認してください。静的な内容の変更だけなら目視確認で十分です。
 
-## Artifact Hygiene
+既存のアプリの見た目と操作方法に合わせます。ツールやダッシュボードでは情報量と使いやすさを重視し、主要な操作を説明文で隠さないようにします。固定形式の入力欄などは寸法を一定に保ち、表示領域に比例して文字サイズを変える指定は避けてください。
 
-- screenshots や temporary browser profiles は repo に混ぜない。
-- temporary browser profiles は repo 外に置くか、final delivery 前に削除する。
-- Chrome profile files、caches、raw automation logs を deliverable にしない。
+## 修正と再確認
 
-## Reporting
+問題が見つかったら、URL、表示サイズ、画面の状態、実際に観測した内容を記録します。修正が必要なら実装に戻し、修正後に該当するサイズと状態を再確認してください。修正で無効になった検証も再実行します。修正を依頼した箇所を再確認するまでは合格と判定できません。
 
-final report には、確認した expected outcome/acceptance criteria、route、viewport、tests/browser checks、残る visual risk を短く書く。browser check が実行できない場合は理由を明示し、代替 check を報告する。
+最終的なUI、関連する環境、対応端末、期待する状態に変更がなければ、共通ルールに従って記録済みの結果を再利用できます。報告の段階に移っただけで、影響のない検証を繰り返す必要はありません。
+
+## 記録の保存と最終報告
+
+プロジェクトで保管するスクリーンショットだけを`docs/qa-screenshots/`などに保存します。一時的なブラウザプロファイルはリポジトリの外に置くか、納品までに取り除いてください。ローカルでしか使わない画像やプロファイルはGitの追跡対象から除外します。Chromeのプロファイル、キャッシュ、自動操作の生ログは納品物に含めません。
+
+報告には受け入れ条件のIDまたは期待結果を示し、確認したURL、表示サイズや端末の種類、目視した変更箇所を記載します。コンソールの状態、試した操作や画面の状態、実施したテスト、未確認の状態と残るリスクも伝えてください。画像の保存先は意図して保管した場合だけ記載します。ブラウザを使えなかった場合は、その理由と実施できた代替確認のうち最も有効なものを報告します。

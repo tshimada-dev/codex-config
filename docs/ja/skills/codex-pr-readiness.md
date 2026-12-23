@@ -6,55 +6,49 @@ canonical: false
 
 # codex-pr-readiness 日本語参考訳
 
-この文書は `skills/codex-pr-readiness/SKILL.md` の日本語参考訳です。Codex が実行時に読む canonical な定義は英語版です。
+Codexが実行時に参照するのは[英語版のSKILL.md](../../../skills/codex-pr-readiness/SKILL.md)です。
 
-## 目的
+## レビュー前に確認すること
 
-完了した作業を reviewable change に整える。commit、PR、CI follow-up、review comments 対応などで使う。
+コミットやPRの準備、CIの結果確認、レビューコメントへの対応で使います。[共通の開発ルール](../rules/development-workflow.md)に従い、最終的な差分が受け入れ条件を満たすか、検証結果をもとに判定します。
 
-## 共通開発契約
+ここで作成するのは、判定結果の報告、コミットメッセージ、PR本文です。ソース、テスト、設定、スクリプト、方針、文書に修正が必要なら、指摘を記録して[codex-implementation](codex-implementation.md)に戻します。レビュー中やCIの確認中に判明した修正も同様です。修正と必要な検証が終わってから再判定します。
 
-`rules/development-workflow.md` に従い、acceptance criteria と evidence を追跡し、統合結果を `ready`、`conditionally-ready`、`not-ready` のいずれかに分類する。この skill は不足している verification の代替にはならない。
+## 差分と検証結果を照合する
 
-readiness report、commit message、PR textなどのworkflow/evidence artifactはこのskillが所有する。source、test、configuration、script、policy、documentationなどの恒久的なproduct/repository behavior correctionは `codex-implementation` へ戻し、修正後にverificationとreadinessを再実行する。
+まず`git status --short --branch`で作業ツリーの状態を、`git diff --stat`で変更量を確認します。対象を絞って`git diff`を読み、今回の作業とユーザーの無関係な変更を区別してください。差分に複数の目的が混在していれば、分割を提案します。作業ツリーを保護し、依頼と関係のない変更は含めません。
 
-## Review Pass
+小さな差分は直接確認します。リスクや複雑さから別の視点が必要な場合や、ユーザーが別の意見を求めた場合は、委譲の許可を確認します。許可があればステージやコミットの前に独立したレビューを依頼してください。
 
-1. status を確認する。
-   - `git status --short --branch`
-   - `git diff --stat`
-   - targeted `git diff`
-2. 自分の変更と無関係な user changes を分ける。
-3. diff が一つの coherent story になっているか確認する。そうでない場合は分割を提案する。
-- coherenceのために恒久file correctionが必要ならreadiness内でpatchせず、`codex-implementation`へ戻す。
-4. 共通契約の再利用条件に従って最終変更と既存 verification を照合し、不足・無効化された check だけ実行する。readiness に移っただけでは再実行しない。local verification が CI と異なる場合は、CI contract を満たしたと主張せず、差分を明示する。
-5. summary を用意する。
-   - what changed
-   - why it changed
-   - tests/checks
-   - known risks
-6. 必須 evidence の結果と未解決 conflict を確認して readiness を分類する。必須 evidence が unavailable/failing の場合は `ready` にしない。
+レビュー担当には、不具合、テストの不足、無関係な変更、生成ファイルのリスク、PR要約の漏れを調べてもらいます。指摘にはファイルパス、重大度、推奨する検証方法を添えてもらってください。ステージ、コミット、プッシュ、PRの作成と最終判断は親エージェントの担当です。
 
-verification を skip した場合は、理由、実行すべきだった command、残る risk を明示する。
+受け入れ条件のIDまたは期待する結果ごとに、検証の名前と結果を対応付けます。共通ルールに照らして最終差分にも有効な結果は再利用し、不足分と無効になった確認だけを実行します。ローカルの検証とCIで条件が異なる場合は、相違点を明記してください。実施できなかった検証があれば、理由、実行するはずだったコマンド、残るリスクを記載します。
 
-reviewまたはCI follow-upで恒久修正が判明した場合はfindingを記録して `codex-implementation` へ遷移し、修正と必須verificationの完了後にreadinessを再開する。
+## 判定と報告
 
-小さな差分は直接確認する。委譲が許可され、リスクや複雑さ、別の視点を求める依頼から必要な場合は、ステージ前に独立したレビューを行う。
+| 判定 | 条件 |
+| --- | --- |
+| `ready` | 必須の検証がすべて完了して合格し、作業の完了を妨げる指摘も残っていない |
+| `conditionally-ready` | 必須の検証はすべて合格したが、明示的に任意とされた検証の省略か、受け入れ済みのリスクがある |
+| `not-ready` | 必須の検証が不足または失敗しているか、期待結果、安全性、正しさについて未解決の問題がある |
 
-作業ノートがある場合は、最終差分、CI、納品状況と検証・引き継ぎ・次の作業を照合する。ローカルの成功とリモートの確認待ちを分けて記録する。
+判定に加えて、変更内容と理由、実施したテストや確認、既知のリスクを簡潔にまとめます。条件付きの場合は、誰が何をすれば条件を満たせるかも示してください。
 
-packaging 前は共通契約の worktree-preservation rule に従い、requested change と unrelated work を分離する。
+作業ノートがある場合は、検証、引き継ぎ、次の作業の記載を、最終差分やCI、納品の状況と照合します。ローカルで成功した確認と、リモートで結果を待っている確認は分けて記録します。
 
-## Commit Discipline
+## コミットする場合
 
-- user が依頼したときだけ commit する。
-- requested change に属する files だけ stage する。
-- unrelated user-owned changes は stage しない。
-- secrets、logs、temporary files、unrelated formatting churn を入れない。
-- non-interactive git commands を使う。
-- pre-commit hooks が files を変更したら、commit 前に新しい diff を確認する。
+コミットできるのはユーザーから依頼されたときだけです。ステージするのは、依頼された変更に該当するファイルだけです。ユーザーの別作業や秘密情報、ログ、一時ファイル、不要な整形は含めません。Gitは対話を必要としないコマンドで操作し、pre-commitフックがファイルを変更したら、コミット前に新しい差分を確認します。
 
-## PR Body Shape
+作業手順、アーキテクチャ、方針、見積もり方法、セキュリティなどの設計判断を変える場合は、コミット本文に理由と検証結果を2〜3行で記します。小さな機械的修正なら件名だけでも構いません。
+
+個人用のWindows・PowerShell専用手順では、事実に絞ってローカルにコミットします。チーム配布の準備では、ほかの環境で動かす際の前提を明示し、複数環境向けの配布対応を独立した変更に分けます。
+
+使い捨てのリポジトリにコミットがない場合や、全ファイルが未追跡の場合は、追跡済みファイルの通常の差分を確認できないことを報告してください。必要に応じて変更ファイルを列挙するか、`git diff --no-index`を使ってください。ステージやコミット準備の依頼がなければ、差分を作るためだけにステージしません。
+
+## PR本文の例
+
+確認できた事実に絞り、変更点、検証結果、補足事項の順にまとめます。
 
 ```markdown
 ## Summary
@@ -67,13 +61,6 @@ packaging 前は共通契約の worktree-preservation rule に従い、requested
 - ...
 ```
 
-PR body は factual に保ち、過剰に売り込まない。
+## レビューコメントへの対応
 
-## Review Comments
-
-review comments に対応する場合:
-
-1. exact comment と surrounding diff を読む。
-2. required change ごとに group する。
-3. user が subset を選んだ場合は、選ばれた恒久修正だけを `codex-implementation` へ返し、残りの comments は scope 外として記録する。
-4. stale、conflicting、product judgment が必要な comment は明記する。
+コメントの原文と前後の差分を読み、必要な修正ごとにまとめます。ユーザーが一部を選んだ場合は、その修正だけを実装に戻し、残りは対象外として記録してください。すでに状況が変わった指摘、互いに矛盾する指摘、製品仕様の判断が必要な指摘も明記します。

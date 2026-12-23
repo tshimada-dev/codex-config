@@ -1,196 +1,95 @@
 # Codex Config
 
-This repository started as my personal OpenAI Codex configuration. It now also
-serves as a portfolio sample for AI coding-agent workflow design: how to define
-delegation boundaries, safety profiles, verification habits, and handoff notes
-so agent-assisted work remains reviewable.
+[日本語](README.md) · [Working rules](AGENTS.md) · [Skills](skills/) · [Benchmarks](benchmarks/README.md)
 
-It is not an official company standard or a generic starter template. The
-primary target is Codex. The GitHub Copilot scripts are adapter experiments for
-onboarding and lightweight guardrails, not a claim that Copilot can reproduce
-the same profile-driven execution boundary.
+I use these rules and skills to tell Codex how far a change should go, what to check, and where to pick up interrupted work. This repository contains my personal setup. Review the [global instructions](AGENTS.md) before adopting them across projects.
 
-## Why It Matters
+Suppose clearing a search form also resets the sort order. A request can be as short as this.
 
-- [`skills/codex-*`](skills/) separates repository scouting, planning,
-  implementation, debugging, UI verification, review preparation, and external
-  review into focused Codex skills, while continuity stays in the long-running
-  workflow and active run note.
-- [`skills/codex-effort-estimator`](skills/codex-effort-estimator/) is the main
-  case study for bias control in software estimation: independent passes,
-  line-level AI adjustment, audit-friendly workbook output, and follow-up
-  calibration issues.
-- [`scripts/install.ps1`](scripts/install.ps1) is a PowerShell 7 installer that
-  copies only tracked managed files into `$HOME/.codex`, writes a manifest, and
-  supports conservative overwrite/prune behavior.
-- [`scripts/install-copilot-skills.ps1`](scripts/install-copilot-skills.ps1)
-  adapts the tracked `skills/codex-*` skills into GitHub Copilot as
-  `copilot-*` Agent Skills for experimentation.
-- [`rules/`](rules/) and [`templates/`](templates/) capture repeatable working
-  rules for long-running work, CI parity, command safety, decision notes, and
-  repository-specific Codex instructions.
-- [`rules/development-workflow.md`](rules/development-workflow.md) is the shared
-  contract for expected outcomes, acceptance evidence, test-first exceptions,
-  phase ownership, and final readiness.
-- [`config/development-skills.json`](config/development-skills.json) declares
-  workflow roles, phases, durable-edit ownership, Copilot names, defaults, and
-  cross-skill dependencies in one machine-readable source.
+> Keep the selected sort order when I clear the filters. Preserve the default sort order on first load.
 
-## Repository Map
+Codex traces the reset handler, reproduces the problem with a focused test when practical, and checks both behaviors after the fix. For a UI change, it also exercises the interaction in a browser and checks the final diff for unrelated edits.
 
-- `AGENTS.md`: global working rules for Codex sessions.
-- `rules/`: development workflow contract, command policy, long-running workflow,
-  and checklists.
-- `templates/`: run-note and repository-instruction templates.
-- `skills/codex-*`: reusable Codex workflow skills.
-- `config/`: shareable baseline config and profiles.
-- `scripts/`: installers, workflow validation, and Japanese reference-doc checks.
-- `scripts/validate-run-note.ps1`: checks active run-note phase, skill attribution,
-  placeholders, readiness, and unresolved required evidence.
-- `docs/ja/`: Japanese reference documentation for human readers.
+## Preview and install
 
-## Portfolio Notes
+Use Git and PowerShell 7 or later on Windows, macOS, or Linux. Start with a full checkout.
 
-The repository is meant to show workflow design rather than just dotfile
-management. Current portfolio packaging work is tracked in
-[issue #17](https://github.com/tshimada-dev/codex-config/issues/17).
-
-Published portfolio evidence includes:
-
-- a [scope-controlled retrospective](docs/case-studies/estimator-vs-veteran.md)
-  that separates recalculable results from source-reported attribution and
-  records the limits of the single sanitized case;
-- a [sanitized synthetic estimator workbook](docs/samples/estimator-synthetic-sample.xlsx)
-  with six audit sheets, formula checks, sensitive-pattern scanning, and no
-  real customer or project data.
-
-## Installation
-
-Prerequisites: PowerShell 7+ (`pwsh`) and Git.
-
-| Purpose | Windows | macOS/Linux |
-| --- | --- | --- |
-| Dry run | `.\scripts\install.ps1 -WhatIf` | `pwsh ./scripts/install.ps1 -WhatIf` |
-| Install managed files | `.\scripts\install.ps1` | `pwsh ./scripts/install.ps1` |
-| Overwrite managed files | `.\scripts\install.ps1 -Overwrite` | `pwsh ./scripts/install.ps1 -Overwrite` |
-| Install shared config baseline | `.\scripts\install.ps1 -InstallConfig` | `pwsh ./scripts/install.ps1 -InstallConfig` |
-
-By default, the installer uses `$CODEX_HOME` when set and otherwise installs to
-`$HOME/.codex`.
-
-The shared baseline and every profile pair `approval_policy = "on-request"`
-with `approvals_reviewer = "auto_review"`. Eligible approval requests therefore
-go to the automatic approvals reviewer while the sandbox and command policy
-remain in force. Auto-review reduces manual dialogs; it does not authorize
-destructive or remote-changing work that the user did not request.
-
-Before commit readiness, this repository can validate an active run note with:
-
-```powershell
-.\scripts\validate-run-note.ps1 -Path $HOME\.codex\runs\<repo-name>\<run-note>.md
+```sh
+git clone https://github.com/tshimada-dev/codex-config.git
+cd codex-config
+pwsh ./scripts/install.ps1 -WhatIf
 ```
 
-## Copilot Adapter Experiment
+The [installer](scripts/install.ps1) uses `CODEX_HOME` if set and `~/.codex` otherwise. The copy of `AGENTS.md` there applies across projects. To inspect the files in isolation, pass `-CodexHome` with a fresh directory. This changes only the install destination.
 
-To try the workflow skills in GitHub Copilot, use:
+Once you have checked the preview, run the same command without `-WhatIf`.
 
-```powershell
-.\scripts\install-copilot-skills.ps1 -WhatIf
-.\scripts\install-copilot-skills.ps1
+```sh
+pwsh ./scripts/install.ps1
 ```
 
-The Copilot installer leaves the source `codex-*` skills untouched and installs
-transformed copies under `$HOME/.copilot/skills` using `copilot-*` skill names.
-For skills that use the shared development contract, it also packages the
-canonical rule as `references/development-workflow.md` and rewrites the relative
-link. The rule therefore remains single-sourced while each Copilot skill stays
-self-contained.
-It refuses to overwrite different existing files unless `-Overwrite` is passed.
-The default entry points are the more tool-neutral workflow skills:
-`repo-scout`, `implementation`, `debug-discipline`, `plan-slices`,
-`pr-readiness`, and `ui-quality-gate`. The installer recursively
-adds their manifest-declared support dependencies and rewrites exact cross-skill
-`codex-*` identifiers to installed `copilot-*` targets. `task-intake` is an
-optional skill for consequential ambiguity rather than a default classification
-ritual. Codex-coupled skills such as `codex-claude-code-reviewer` are not
-installed unless explicitly requested.
-Use `-SkillName repo-scout,implementation` to install selected skills, or
-`-AllSkills` only after confirming the extra skills make sense in Copilot.
+The installer copies tracked files from `AGENTS.md`, `rules/`, `templates/`, and `skills/codex-*/`. It reads the working tree, so local edits to tracked files count. It skips identical files and stops at a conflict. Earlier changes remain in place if a later step fails.
 
-Without `-Prune`, a partial install preserves the union of previously and newly
-managed paths. With `-Prune`, the selected dependency closure becomes
-authoritative. All source, containment, conflict, overwrite, and backup checks
-finish before mutation, and the managed manifest is replaced atomically last.
+Open a new chat in the target project and ask Codex to identify the active instructions and test commands without editing files.
 
-Because Copilot does not mirror the Codex `safe` / `local-check` / `workspace`
-profile model, this adapter intentionally keeps a narrower scope. For
-beginner-friendly safety, install Copilot guardrails instead of a read-only
-workflow. These guardrails still allow normal edits, tests, formatters,
-`git status`, and `git diff`, but require explicit confirmation for genuinely
-destructive operations such as `git reset --hard`, `git clean`, force-pushes,
-recursive deletes, publish/deploy/migration commands, and secret handling.
+### Updates and optional settings
+
+After updating the checkout, preview the exact options you plan to use. Remove `-WhatIf` only after checking every replacement or deletion.
+
+| Goal | Command |
+| --- | --- |
+| Replace differing files and keep backups | `pwsh ./scripts/install.ps1 -Overwrite -Backup -WhatIf` |
+| Also remove previously managed files dropped in this update | `pwsh ./scripts/install.ps1 -Overwrite -Prune -Backup -WhatIf` |
+| Include shared settings and profiles in the install | `pwsh ./scripts/install.ps1 -InstallConfig -Backup -WhatIf` |
+
+The installer writes `.codex-config-managed-files` in the destination. Pruning compares the previous list with the current one. It can remove locally edited copies. An update without `-Prune` leaves retired files on disk and drops them from the new list. Backups go in a timestamped directory next to the installation.
+
+`-InstallConfig` adds keys from [config.base.toml](config/config.base.toml) and copies the [profiles](config/profiles/). Existing settings and profiles have a separate replacement switch, `-OverwriteConfig`. Check the [configuration guide in Japanese](config/README.md) for conflict handling.
+
+| Profile | Workspace access | Network | Typical use |
+| --- | --- | --- | --- |
+| `safe` | Read only | Off | Inspect an unfamiliar repository |
+| `local-check` | Write | Off | Test with dependencies already installed |
+| `workspace` | Write | On | Develop with network access |
+
+Start with `codex --profile safe` for an unfamiliar repository. Build and test scripts can execute arbitrary code. Confirm trust through the runtime or the user before running them. The shared settings use `on-request` with `auto_review`. Automatic review of a command leaves the user's authorization limits in place.
+
+## Choose the help you need
+
+For a small, clear change, describe the expected behavior and the constraints. You can also name a skill explicitly, for example `$codex-repo-scout`.
+
+| Situation | Skill |
+| --- | --- |
+| Ownership or test coverage is unclear | [Trace the relevant paths](skills/codex-repo-scout/SKILL.md) |
+| Several changes must ship in order | [Plan the sequence](skills/codex-plan-slices/SKILL.md) |
+| A failure is intermittent | [Reproduce it and test hypotheses](skills/codex-debug-discipline/SKILL.md) |
+| The fix is understood | [Implement and check the change](skills/codex-implementation/SKILL.md) |
+| A screen or interaction changed | [Check the UI in a browser](skills/codex-ui-quality-gate/SKILL.md) |
+| A patch needs review or selected review comments need fixes | [Check the diff and evidence](skills/codex-pr-readiness/SKILL.md) |
+
+The [development workflow](rules/development-workflow.md) covers conflicts between requirements and existing behavior. It also defines when a check can be reused and how to report `ready`, `conditionally-ready`, or `not-ready`. Put project-specific commands, review criteria, and exceptions in the project's own [AGENTS.md](templates/repo-agents.md).
+
+For work likely to exceed 30 minutes, span repositories or subsystems, involve CI fixes, or need resumption, keep one [run note](templates/agent-run.md) per task. The [continuity guide](rules/long-running-workflow.md) explains where to save it and what to verify on resume.
+
+## Try the Copilot adapter
+
+The [experimental adapter](scripts/install-copilot-skills.ps1) copies the six skills above and their dependencies to `~/.copilot/skills`. It converts `codex-*` names to `copilot-*` and packages the shared workflow with skills that reference it. The [skill registry](config/development-skills.json) defines the defaults and dependencies.
 
 ```powershell
-.\scripts\install-copilot-guardrails.ps1
+./scripts/install-copilot-skills.ps1 -WhatIf
+./scripts/install-copilot-skills.ps1 -SkillName repo-scout,implementation -WhatIf
 ```
 
-This installs a user-level instruction file under `$HOME/.copilot/instructions`.
-To also merge the matching VS Code terminal auto-approval deny list, back up the
-existing settings file and opt in explicitly:
+Choose one preview, then repeat it without `-WhatIf`. A partial update keeps previously managed paths unless you pass `-Prune`. With that flag, only the selected skills and their dependencies remain in scope. Use `-Overwrite -Backup` to replace differing copies with backups.
 
-```powershell
-.\scripts\install-copilot-guardrails.ps1 -ApplyVSCodeSettings -Backup
-```
+Copilot has its own permission model. The optional [guardrail installer](scripts/install-copilot-guardrails.ps1) adds user instructions. Use `-ApplyVSCodeSettings -Backup` to update terminal auto-approval settings too. It stops at JSONC comments unless you accept losing them with `-AllowJsoncRewrite`.
 
-If VS Code `settings.json` contains JSONC comments, the automatic merge stops by
-default because comments cannot be preserved. Add `-AllowJsoncRewrite` only when
-you accept rewriting the settings file as plain JSON.
+## Evidence and examples
 
-## Development Workflow Contract
+The [debugging comparison](docs/evaluations/debug-discipline-ab.md) found equal scores on two tasks. In the [implementation comparison](docs/evaluations/implementation-loop-lightweight-ab.md), the faster variant differed by task. The [benchmark guide](benchmarks/README.md) describes how to calibrate new tasks.
 
-The workflow treats specifications and tests as different forms of evidence,
-not rival methodologies. Every non-trivial change starts with an expected
-outcome and observable evidence. A focused test-first loop is preferred when the
-test seam is stable, deterministic, relevant, and reasonably cheap; otherwise
-the exception and the narrowest credible alternative evidence are recorded
-before the permanent change.
-
-Debugging owns reproduction and root-cause evidence, implementation owns durable
-edits, and UI/PR gates verify the integrated result. Material conflicts between
-an approved outcome, a designated specification, tests, and current behavior are
-resolved using the authority order in the contract rather than by agent
-assumption. Final status is reported as `ready`, `conditionally-ready`, or
-`not-ready`.
-
-Unknown repositories remain under the `safe` profile until trust is explicitly
-established by the runtime/profile or the user. Agent judgment alone does not
-promote repository trust.
-The user-level command policy prompt-gates npm/uv scripts and common project
-runners. It also avoids broad allows for external-execution paths such as
-`rg --pre` and `git diff --ext-diff`; unlisted commands retain the runtime and
-sandbox defaults. Plain `rg` also remains prompt-gated at the user layer so the
-automatic reviewer can distinguish routine searches from `--pre` execution at
-runtime. Prompt rules are review boundaries, not manual-dialog requirements,
-and should not be replaced with broad allows solely to reduce approval friction.
-A trusted repository may add narrowly scoped project-local allow rules after
-its project config layer is trusted.
-
-## Portability
-
-This repository is still optimized for my Windows and PowerShell-based Codex
-environment, but the main installer is PowerShell 7 based and can be run with
-`pwsh` on macOS and Linux.
-
-Machine-specific WSL bridge helpers remain local rather than repository-managed.
-The shared workflow keeps only the portable safety contract: canonicalize
-recursive delete/move targets with tools such as `readlink -f`, validate the
-resolved boundary, and prefer `wsl.exe bash -s --` stdin execution for
-non-trivial multi-line Bash from PowerShell. That stdin mode was verified in the
-target Windows/WSL environment. If this repository becomes a team template or
-OSS distribution target, deeper cross-platform packaging should be handled as
-its own scoped change. This follows the same direction as
-[issue #9](https://github.com/tshimada-dev/codex-config/issues/9).
+For an example outside code changes, inspect the [effort estimator](skills/codex-effort-estimator/SKILL.md), its [synthetic Excel workbook](docs/samples/estimator-synthetic-sample.xlsx), and a [single-case comparison with an experienced estimator](docs/case-studies/estimator-vs-veteran.md). The workbook uses fictional data. The case study separates reproducible calculations from reported judgments.
 
 ## License
 
-MIT License. See [LICENSE](LICENSE).
+[MIT](LICENSE)

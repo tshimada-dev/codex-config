@@ -1,33 +1,45 @@
-# codex-effort-estimator reference 日本語参考訳
+# 工数見積もりの資料を探す
 
-このディレクトリには、`codex-effort-estimator` の reference 日本語参考訳を置いています。
+[見積もりの進め方](../../codex-effort-estimator.md) · [Excelの出力例](../../../../samples/README.md) · [英語の原文](../../../../../skills/codex-effort-estimator/references/)
 
-Codex が実行時に読む canonical な定義は、リポジトリ直下の英語版 `skills/codex-effort-estimator/references/` です。内容が食い違う場合は英語版を優先します。
+最初に[見積もりの区分](estimate-tiers.md)で、目的に応じてどこまで調べるかを決めます。
+社内向けの概算なら`quick`、通常の計画なら`standard`、見積書や調達に使う場合は`full`が目安です。
+区分ごとに必要な手法が決まったら、[共通の計算方法](methods.md)と該当する資料を読んでください。
 
-## Reference 一覧
+## 見積もる範囲を決める
 
-- [ai-coding-assistance-adjustment.md](ai-coding-assistance-adjustment.md): AI コーディング補助前提の工数補正
-- [actual-productivity-calibration.md](actual-productivity-calibration.md): 公開実績と local actual による生産性係数の較正
-- [analogy-calibration-pass.md](analogy-calibration-pass.md): 類似案件・過去実績による較正
-- [component-unit-anchor-pass.md](component-unit-anchor-pass.md): component 数と unit anchor による独立 top-down 見積もり
-- [constraint-capacity-pass.md](constraint-capacity-pass.md): deadline、staffing、review gate による capacity/feasibility 見積もり
-- [discovery-pass.md](discovery-pass.md): 要件不確実時の discovery 見積もり
-- [estimate-tiers.md](estimate-tiers.md): quick / standard / full の required method set と escalation
-- [function-point-pass.md](function-point-pass.md): function point による functional-size 見積もり
-- [methods.md](methods.md): 共通見積もり手法とレンジ計算
-- [output-template.md](output-template.md): 見積もり出力テンプレート
-- [parametric-model-pass.md](parametric-model-pass.md): count driver と coefficient による parametric 見積もり
-- [pert-pass.md](pert-pass.md): PERT 三点見積もり pass
-- [public-review-pass.md](public-review-pass.md): 公共・帳票・受入観点レビュー pass
-- [public-sector-business-systems.md](public-sector-business-systems.md): 公共・業務システムの見積もり観点
-- [repetition-and-reuse.md](repetition-and-reuse.md): 反復・再利用による規模の経済
-- [repo-cost-pass.md](repo-cost-pass.md): 既存 repository の再構築・完成見積もり
-- [risk-model-pass.md](risk-model-pass.md): probability/impact による risk-adjusted 見積もり
-- [sizing-pass.md](sizing-pass.md): 画面・帳票・データ等の規模カウント
-- [spreadsheet-output.md](spreadsheet-output.md): 見積もり workbook 出力方針
-- [synthesis.md](synthesis.md): method result の親統合と調整
-- [three-point-aggregation-golden.md](three-point-aggregation-golden.md): 三点見積もり集計の golden case
-- [top-down-three-point-pass.md](top-down-three-point-pass.md): project 全体を直接見る top-down 三点見積もり
-- [use-case-points-pass.md](use-case-points-pass.md): actor/use case による use case points 見積もり
-- [wbs-pass.md](wbs-pass.md): WBS ボトムアップ見積もり pass
-- [workbook-format.md](workbook-format.md): 固定 Excel workbook format
+| 状況 | 参照する資料 |
+| --- | --- |
+| 要件が固まっていない | [先に調査の工数を見積もる](discovery-pass.md) |
+| 画面、帳票、入出力などの件数が分かる | [対象を数えて規模を把握する](sizing-pass.md) |
+| 同じ機能を複数の拠点や部署で使う | [共通化と繰り返しを考慮する](repetition-and-reuse.md) |
+| 既存のコードを再構築するか、残りの作業を見積もる | [リポジトリを調査する](repo-cost-pass.md) |
+| 公共分野の業務システムを扱う | [要件や成果物の確認項目](public-sector-business-systems.md)と[帳票・受け入れ条件のレビュー](public-review-pass.md) |
+
+## 工数を計算して照らし合わせる
+
+作業別の積み上げと、案件全体からの推定を比較します。
+二つの計算で同じ件数や前提を使ったときは、結果が近くても独立した裏付けとして扱えません。
+
+| 分かっていること | 手法 |
+| --- | --- |
+| 必要な工程と作業内容 | [WBSで作業を分解して積み上げる](wbs-pass.md) |
+| 作業ごとの楽観値、最頻値、悲観値 | [PERTで三点から推定する](pert-pass.md) |
+| 案件全体の規模や難しさ | [案件全体を三点で見積もる](top-down-three-point-pass.md) |
+| 部品の種類と個数 | [部品ごとの標準工数を使う](component-unit-anchor-pass.md) |
+| 工数を左右する数量と係数 | [数量を使う計算モデルで推定する](parametric-model-pass.md) |
+| 入出力や処理、データの種類 | [ファンクションポイント法](function-point-pass.md) |
+| 利用者の役割と操作の流れ | [ユースケースポイント法](use-case-points-pass.md) |
+| 似た案件の実績 | [過去の案件と比較する](analogy-calibration-pass.md) |
+
+## 前提を見直して結果をまとめる
+
+| 確かめたいこと | 資料 |
+| --- | --- |
+| 納期と人員の制約内で実施できるか | [確保できる工数と日程](constraint-capacity-pass.md) |
+| リスクをどれだけ見込むか | [発生確率と影響の見積もり](risk-model-pass.md) |
+| 生産性の係数が実績と合うか | [公開データと手元の実績による補正](actual-productivity-calibration.md) |
+| AIの支援をどの作業に見込むか | [作業別の工数補正](ai-coding-assistance-adjustment.md) |
+| 複数の推定をどう統合するか | [手法ごとの結果と依存関係](synthesis.md)、[三点見積もりの集計例](three-point-aggregation-golden.md) |
+| 依頼者にどの数値と前提を伝えるか | [報告書のひな形](output-template.md) |
+| Excelで何を出力するか | [出力の方針](spreadsheet-output.md)、[シートの構成と書式](workbook-format.md) |

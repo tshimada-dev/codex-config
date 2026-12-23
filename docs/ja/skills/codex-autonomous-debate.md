@@ -6,27 +6,27 @@ canonical: false
 
 # codex-autonomous-debate 日本語参考訳
 
-この文書は `skills/codex-autonomous-debate/SKILL.md` の日本語参考訳です。Codexが実行時に読むcanonicalな定義は英語版です。
+Codexが実行時に参照するのは[英語版のSKILL.md](../../../skills/codex-autonomous-debate/SKILL.md)です。
 
 ## 目的
 
-固定ラウンドで同じ主張を繰り返すのではなく、論点の状態を更新する対立的討論を行う。決定論的なcontrollerが手続きを所有し、親エージェントは討論者でも自動的な一票でもなく、共通証拠、Claim Ledger、手続きだけを監督する。
+討論のたびに各論点の状態を更新し、結論に必要な争点が解消した段階で決議に進む。コントローラーが所定の規則で進行を管理する。親エージェントの役割は、共通の証拠、主張の台帳（Claim Ledger）、手続きの監督に限る。討論に参加せず、自動的に投票権を持つこともない。
 
 通常の相談や比較には、単一エージェントでの分析を優先する。陣営同士の直接討論や各陣営が独立して提出した記録が必要な場合にこの方式を使う。開始前に、発言回数と所要時間が増え、参加者を増やしても判断の質が上がる保証はないと伝える。ユーザーがこの方式を指定した場合はその意向に従う。
 
 参加者を起動する前に [`debate-state-protocol.md`](../../../skills/codex-autonomous-debate/references/debate-state-protocol.md) と [`controller-protocol.md`](../../../skills/codex-autonomous-debate/references/controller-protocol.md) を読む。終了後にHTMLを生成する場合は [`group-chat-ui.md`](codex-autonomous-debate/references/group-chat-ui.md) も読む。
 
-## 討論契約
+## 開始前に決めること
 
-- 肯定、否定、または具体的政策で答えられる命題を1つ定める。
-- 参加者を起動する前に、命題を `FORECAST`、`CAUSAL`、`FACTUAL`、`POLICY` のいずれかに分類し、判定対象、期限、YES/NO条件、確定情報源、予測の場合は数値閾値を固定する。
-- 結論の選択肢と適用条件、立証責任、同点や証拠不足のときに適用する規則を固定し、全員に同じものを渡す。行動や必須条件が異なる選択肢には別の値を割り当て、初期化時に選択肢ごとに `--decision-option` を指定する。旧形式の保存データは従来どおり結論の文字列を完全一致で比較する。
-- 実在する論争から、実質的に異なる2〜4陣営を選ぶ。各陣営は、他陣営の否定だけでなく、自説の結論と立証責任を持つ。
-- 通常は3巡・6巡や固定の時間上限を置かない。結論に必要な論点が解消した時点でresolutionへ進む。緊急時だけ明示したemergency limitを適用する。
-- controllerの既定emergency safeguardは十分大きな `event_limit: 10000` と無効な `time_limit_seconds`。通常終了条件として使わず、暴走・停止時だけ最後の有効stateを凍結する。確定済みの形式的deadlockがなければ `INCOMPLETE` とし、合意や勝者を作らない。
-- 終了状態は `FINAL_CONSENSUS`、`CONSENSUS_WITH_RESERVATIONS`、`FINAL_WINNER`、`TRUE_DEADLOCK`、`INCOMPLETE`。
-- 多数決は使わない。同じモデルの複数エージェントは独立した証拠ではなく、少数側に決定的な異議が残る可能性がある。
-- 開始前に、命題、選択・除外した陣営、任意の監査役、証拠モード、決定規則、emergency safeguardをユーザーへ示す。
+肯定、否定、または具体的な政策で答えられる命題を一つ定める。参加者を起動する前に、命題を`FORECAST`、`CAUSAL`、`FACTUAL`、`POLICY`のいずれかに分類する。判定対象、期限、YESとNOの条件、判定を確定する情報源を決め、予測の場合は数値の閾値も固定する。
+
+結論の選択肢と適用条件、立証責任、同点や証拠不足の場合の規則を決め、全員に同じものを渡す。行動や必須条件が異なる選択肢には別の値を割り当て、初期化時に選択肢ごとに`--decision-option`を指定する。旧形式の保存データでは、従来どおり結論の文字列を完全一致で比較する。
+
+実在する論争から、判断に実質的な違いがある2〜4陣営を選ぶ。各陣営は自説の結論を示し、立証責任を負う。同じモデルを使う複数のエージェントの意見を、互いに独立した証拠として数えることはできない。少数側に決定的な異議が残る可能性もあるため、多数決は使わない。
+
+通常は3巡や6巡といった回数や制限時間を設けない。コントローラーの緊急停止用の既定値は`event_limit: 10000`で、`time_limit_seconds`は無効。暴走や停止のときだけ、最後の有効な状態を固定する。規則に沿って決裂が確定していなければ`INCOMPLETE`とし、合意や勝者を作らない。
+
+開始前に、命題と採用・除外した陣営をユーザーに示す。監査役の有無、証拠の扱い、判定規則、緊急停止の条件も伝える。
 
 ## 陣営と証拠を選ぶ
 
@@ -53,8 +53,8 @@ phaseは次の順序で行う。
 1. `OPENING`: `POSITIVE_CASE`、`BURDEN_OF_PROOF`、主要Evidence ID、自説が崩れる条件を提示する。
 2. `CROSS_EXAM`: 相手の立証責任または係争中Claimに対し、答えにくい質問を1つだけ行う。
 3. `RESPONSE`: 質問へ直接答えてから、自説の積極的根拠、反論、不確実性を更新する。論点変更は回答と数えない。
-4. `UPDATE`: 相手の最強主張を `STEELMAN` し、譲歩、任意のbelief update、最大争点候補、`REQUEST_RESOLUTION: YES | NO`を示す。相手が `STEELMAN_ACCEPTED` を返すか、一度の修正を終えるまで、その解釈を後続反論の土台にしない。
-5. `CRUCIAL_DISPUTE`: 指名数が最大の未解決Claimを1件だけ扱い、同数ならClaim IDで決める。これは真偽の多数決ではなく、注意を向ける順序の決定である。
+4. `UPDATE`: 相手の最強主張を `STEELMAN` し、譲歩、任意のbelief update、最大争点候補、`REQUEST_RESOLUTION: YES | NO`を示す。相手が `STEELMAN_ACCEPTED` を返すか、一度の修正を終えるまで、その解釈に基づいて反論しない。
+5. `CRUCIAL_DISPUTE`: 指名数が最大の未解決Claimを1件だけ扱い、同数ならClaim IDで決める。指名数は検討する順序だけに使い、真偽の判断には使わない。
 
 controllerが `PHASE_SPEAKERS` と次のeligible actionを管理する。`OPENING`は投票陣営の後に監査役、`CROSS_EXAM`は投票陣営のみ、`RESPONSE`は投票陣営の後に監査役、`UPDATE`と `CRUCIAL_DISPUTE` は投票陣営のみとする。crucial cycleでEvidence Linkが追加・変更された場合だけ `METHODOLOGY_AUDIT` を行う。参加者はcontrollerが返した `next_actor` と `next_action` を受け取った時だけ発言し、自分でsuccessorを推測・起動しない。
 
@@ -70,7 +70,7 @@ controllerが `PHASE_SPEAKERS` と次のeligible actionを管理する。`OPENIN
 
 controller stateはaccepted/rejected receiptごとに保存する。再開時はserialized stateを読み、そこにあるphase、ledger、confirmation、`next_actor`、`next_action`から続行する。transcript proseから手続き状態を再構成しない。
 
-## 共通核によるresolution
+## 共通の合意点に基づく決議
 
 controllerが `RESOLUTION_CANDIDATE` をeligibleにした後、`FORECAST`では全員の非公開 `FINAL` を収集し、返された `next_actor` だけへ候補を要求する。監査役は予測、候補提出、投票を行わない。各陣営は他候補を見る前に、固定したDecision Ruleへ結び付けた匿名候補を非公開で提出する。
 
@@ -97,13 +97,15 @@ controllerは提出元をprivate stateだけへ記録し、候補には内容か
 
 `COMMON_CORE_CHECK`には候補・Claim IDへのsource mapを付け、全陣営へ確認する。転記、scope、対応付けの誤りは一度だけ訂正できるが、新しい実質議論は追加しない。
 
-いずれかの候補が `OUTCOME: WINNER` を提案した場合、`COMMON_CORE_CHECK`に `WINNER` fieldとcandidate source mapを含める。各陣営は通常の共通核応答ではなく `ACCEPT_WINNER <CAMP>` または `REJECT_WINNER` を返し、全員が同じ勝者を明示的に受諾した場合だけ勝者を確定する。
+いずれかの候補が `OUTCOME: WINNER` を提案した場合、`COMMON_CORE_CHECK`に `WINNER` fieldとcandidate source mapを含める。この場合、通常の共通核への応答に代えて、各陣営は `ACCEPT_WINNER <CAMP>` または `REJECT_WINNER` を返し、全員が同じ勝者を明示的に受諾した場合だけ勝者を確定する。
 
-- 完全な決議へ全員が同意: `FINAL_CONSENSUS`
-- 同じ実際的結論と共通核へ同意し、両立可能な留保が残る: `CONSENSUS_WITH_RESERVATIONS`
-- 全陣営が同じ `ACCEPT_WINNER <CAMP>` を返す: `FINAL_WINNER`
-- 実際的結論が非互換、または訂正後の共通核を実質的理由で拒否: `TRUE_DEADLOCK`
-- 必須応答を取得できない、または形式的deadlockのないままemergency safeguardが作動: `INCOMPLETE`
+| 終了状態 | 判定条件 |
+| --- | --- |
+| `FINAL_CONSENSUS` | 全員が決議の全内容に同意した |
+| `CONSENSUS_WITH_RESERVATIONS` | 実際の結論と共通の合意点は一致し、両立できる留保だけが残った |
+| `FINAL_WINNER` | 全陣営が同じ`ACCEPT_WINNER <CAMP>`を返した |
+| `TRUE_DEADLOCK` | 実際の結論が両立しないか、訂正後の共通の合意点が実質的な理由で拒否された |
+| `INCOMPLETE` | 必須の応答が得られなかったか、正式な決裂が確定する前に緊急停止した |
 
 2対1などの多数派は結果の根拠にしない。ユーザーが明示した場合だけ参考情報として票数を示せるが、終了分類を置き換えない。
 

@@ -4,36 +4,42 @@ source_blob: 0a35a62697b23204acaa32604306937f6de7984a
 canonical: false
 ---
 
-# Repository Codex Instructions 日本語参考訳
+# リポジトリ用のAGENTS.mdの書き方
 
-この文書は `templates/repo-agents.md` の日本語参考訳です。実際のテンプレートとして使う canonical は英語版です。
+[英語版のひな形](../../../templates/repo-agents.md)を使い、プロジェクトに合わせてパスや検証コマンドを記入してください。以下は各欄の記入内容と作業ルールの参考訳です。
 
 ## Project Shape
 
-- Main source:
-- Tests:
-- Scripts:
-- Docs:
+| 記入欄 | 記入する場所 |
+| --- | --- |
+| Main source | 主なソースコード |
+| Tests | テスト |
+| Scripts | スクリプト |
+| Docs | ドキュメント |
 
 ## Working Rules
 
-- 無関係なユーザー変更を保持する。
-- 変更は依頼された挙動に絞る。
-- repository-local の helper や convention を優先する。
-- subagents は独立した価値を持つ bounded work に限って使い、model choice、reasoning effort、context isolation、parent ownership はグローバルな Subagent Delegation rules に従う。
-- 中断や再開の可能性がある長時間作業は、このリポジトリで定められた run note 場所に記録する。慣習がない場合は、repo 内に internal run note を追加せず `CODEX_HOME`（既定は `~/.codex`）配下の `runs/<repo-name>/YYYYMMDD-HHMM-<short-task>.md` を使う。
-- handoff は active run note がある場合はそこに追記し、単体の handoff が必要な場合だけ `docs/codex/handoffs/` を使う。
+変更は依頼された動作に関わる範囲に絞り、無関係なユーザーの変更を残します。リポジトリ内に既存の補助ツールや慣習があれば、そちらを優先してください。
+
+サブエージェントに任せるのは、範囲が明確で独立して進める価値のある作業だけです。モデルと推論の強度の選び方、会話履歴の扱い、親の責任範囲は[共通の委任ルール](../AGENTS.md)に従ってください。
+
+長時間の作業は、リポジトリで指定された場所に作業ノートを残します。指定がなければリポジトリ内に内部用のノートを追加せず、`CODEX_HOME`配下の`runs/<repo-name>/YYYYMMDD-HHMM-<short-task>.md`を使ってください。`CODEX_HOME`の既定値は`~/.codex`です。
+
+作業中のノートがあれば、引き継ぎ事項をそこに追記します。`docs/codex/handoffs/`を使うのは、引き継ぎ資料を単独で作るときだけです。
 
 ## Verification
 
-- Format:
-- Lint:
-- Typecheck:
-- Test:
-- Build:
-- CI parity: local command が CI と異なる場合は差分を記録し、同等として黙って扱わない。
+| 記入欄 | 記入する内容 |
+| --- | --- |
+| Format | 書式を整えるコマンド |
+| Lint | 静的解析のコマンド |
+| Typecheck | 型検査のコマンド |
+| Test | テストのコマンド |
+| Build | ビルドのコマンド |
+| CI parity | ローカルのコマンドとCIのコマンドが異なる場合は違いを記録し、同等と決めつけない |
 
 ## Safety
 
-- 破壊的 command、remote mutation、deploy、migration、publishing、secret handling の前に確認する。
-- secret、token、private key、cookie、`.env` の内容は、ユーザーが明示的に依頼し、かつ task に必要な場合を除き、inspect、print、copy、upload、summary しない。
+破壊的なコマンド、リモートの変更、デプロイ、マイグレーション、公開、機密情報の取り扱いは実行前に確認してください。
+
+機密情報、トークン、秘密鍵、Cookie、`.env`の内容を閲覧、表示、コピー、アップロード、要約できるのは、ユーザーが明示的に依頼し、かつ作業に必要な場合だけです。

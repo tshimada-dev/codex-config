@@ -6,32 +6,36 @@ canonical: false
 
 # codex-cloud-ops-intake 日本語参考訳
 
-この文書は `skills/codex-cloud-ops-intake/SKILL.md` の日本語参考訳です。Codex が実行時に読む canonical な定義は英語版です。
+Codexが実行時に参照するのは[英語版のSKILL.md](../../../skills/codex-cloud-ops-intake/SKILL.md)です。
 
-## 目的
+## 操作前に対象を確認する場面
 
-実環境の cloud/infrastructure、live database の操作、deployment/migration の実行前に、target identity と承認範囲を確立する。ローカルの SQL/schema/migration file 編集、使い捨て fixture の test、通常の Git/PR 操作だけでは発火しない。
+実際のクラウド環境やインフラ、稼働中のデータベースを操作するときに使います。デプロイやマイグレーションを実行する場合も対象です。
 
-## 共通 safety boundary
+ローカルでSQLやスキーマを編集したり、マイグレーション用のファイルを作成したりするだけなら不要です。使い捨てのテストデータで検証するだけの場合や、通常のGit・PR操作だけを行う場合も対象から外れます。
 
-一般的な approval、destructive operation、repository trust、secret handling は `rules/development-workflow.md` を正とする。この Skill は cloud target identity と次の approval packet だけを追加する。
+承認、破壊的な操作、リポジトリの信頼性、秘密情報の扱いは[共通の開発ルール](../rules/development-workflow.md)に従います。このスキルで追加するのは、操作先の特定と承認時に提示する情報です。
 
-## Target と operation
+## 操作先と影響を特定する
 
-command を選ぶ前に以下を確認する。
+コマンドを選ぶ前に、サービス提供者かシステム名と、対象の環境を確認してください。操作先を決める項目はサービスによって異なります。
 
-1. Provider/system と environment。
-2. target を選ぶ exact account/profile/project、region、cluster/context/namespace、Terraform workspace、database endpoint。
-3. `read-only`、`plan/dry-run`、`remote mutation`、`destructive mutation` の operation class。
-4. mutation では target resources、expected effect、rollback/recovery path、material cost/blast radius。
+| 確認する対象 | 操作先を特定する情報 |
+| --- | --- |
+| クラウド | アカウント、プロファイル、プロジェクト、リージョン |
+| Kubernetes | クラスター、コンテキスト、名前空間 |
+| Terraform | ワークスペース |
+| データベース | 接続先のエンドポイント |
 
-AWS profile、Kubernetes context、Terraform workspace、database endpoint、region、account、environment を便利だからと推測しない。user context または read-only identity command で確認し、未解決 target は development ではなく unknown と扱う。
+AWSプロファイルなどの設定値は推測せず、ユーザーからの情報か読み取り専用のコマンドで確認します。対象が特定できなければ「不明」として扱い、開発環境と決めつけないでください。
 
-read-only discovery、plan/dry-run、mutation の順を優先し、mutation の前に plan/diff を確認する。すべての mutation は target と effect に対する明示承認でカバーされる必要がある。read-only identity check は mutation 承認を必要としない。
+操作は読み取り専用の`read-only`、変更の事前確認を行う`plan/dry-run`、リモートを変更する`remote mutation`、破壊的な変更を伴う`destructive mutation`に分類します。変更する場合は、対象リソースと予想される結果、復旧方法、無視できない費用や影響範囲を記録します。
 
-## Approval Prompt
+原則として、読み取り専用の調査が先です。可能なら計画の作成や試行に進みます。実際に変更する前に、計画または差分を確認してください。対象の特定だけを行う読み取り専用の確認には、変更の承認は不要です。変更を伴う操作には、対象と影響の両方についてユーザーの明示的な承認が必要です。
 
-承認前に具体的な plan/diff/commands を準備し、レビュー可能にする。既存の session 承認でカバーされる場合は再質問せず続行する。不足する承認がある場合だけ、次の項目を必要に応じて提示する。
+## 承認を求めるとき
+
+計画や差分、実行するコマンドを具体的に示せるようにします。同じセッションですでに承認を得た範囲なら、そのまま進めてください。足りない承認がある場合だけ、必要な項目を選んでユーザーに確認します。
 
 ```text
 Please confirm this external operation before I run it:
@@ -44,10 +48,18 @@ Please confirm this external operation before I run it:
 - Cost/blast radius: ...
 ```
 
-target、effect、許可された追加修正、回復範囲、material cost/blast radius が承認内にある限り、承認は継続する。構文修正や同等の command への変更だけでは再確認しない。ただし user が exact command だけを承認した場合は、その限定を守る。
+対象、効果、追加修正や再試行、復旧の範囲、費用と影響が承認内であれば、以前の承認を引き継げます。構文の修正や同等のコマンドへの変更だけで再承認を求める必要はありません。ただし、ユーザーが特定のコマンドだけを承認した場合は、その指定を守ります。
 
-失敗・結果不明の mutation を retry する前に実状態を確認し、安全かつ承認範囲内の場合だけ続ける。新しい target、effect の拡大、追加の破壊的操作、security policy 変更、重要な費用・影響範囲の増加、承認外の回復操作では再承認を求める。範囲や現在状態が不明なら依存する mutation を止め、安全な read-only 調査は続ける。runtime approval や secret handling の制限は上書きしない。
+## 失敗したときと再承認が必要なとき
 
-## Handoff
+操作が失敗した場合や結果がはっきりしない場合は、再試行の前に実際の状態を確認します。安全に実行でき、承認の範囲内に収まる場合だけ再試行してください。
 
-operation class、confirmed target identity、plan evidence、既存承認とその範囲、未承認の action、unresolved target risk を引き継ぐ。最初の command 成功で止まらず、承認された outcome を検証し、失敗や user-only blocker を報告する。
+対象の追加、効果の拡大、破壊的な操作の追加、セキュリティポリシーの変更には再承認が必要です。費用や影響範囲が大きく増える場合や、承認を超える復旧作業を行う場合も同様です。
+
+承認範囲や現在の状態が分からない間は、その判断に依存する変更を止めます。安全に読み取りだけで進められる調査は続けてください。実行環境の承認手続きや秘密情報の制限も引き続き適用されます。
+
+## 引き継ぎと完了の確認
+
+操作の分類、確認済みの操作先、計画の根拠、取得済みの承認と範囲を引き継ぎます。承認待ちの操作や、操作先について未解決のリスクがあれば併記してください。
+
+最初のコマンドが成功した後も、承認された結果を実際に確認します。失敗した処理や、ユーザーにしか解決できない問題があれば報告します。

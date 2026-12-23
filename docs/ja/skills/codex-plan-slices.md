@@ -6,54 +6,78 @@ canonical: false
 
 # codex-plan-slices 日本語参考訳
 
-この文書は `skills/codex-plan-slices/SKILL.md` の日本語参考訳です。Codex が実行時に読む canonical な定義は英語版です。
+Codexが実行時に参照するのは[英語版のSKILL.md](../../../skills/codex-plan-slices/SKILL.md)です。
 
-## 目的
+## 作業を分けるとき
 
-依存順序、担当境界、risk を制御する slice が必要な engineering work、または user が計画・task breakdown を求めた場合に使う。複数 file に触れるだけの小さな一貫した変更は、それだけでは発火せず直接扱う。
+依存関係や担当範囲を整理する必要がある場合や、リスクを抑えるために段階的な実装が必要な場合に使います。ユーザーが計画や作業の内訳を求めたときも対象です。複数のファイルにまたがっていても、小さくまとまった変更ならそのまま進められます。
 
-## 共通開発契約
+計画を立てる前に[共通の開発ルール](../rules/development-workflow.md)を確認してください。計画には、期待する結果をどの作業で実現し、何を根拠に確認するかを記します。共通ルールを転記する必要はありません。
 
-`rules/development-workflow.md` に従い、期待結果、non-goals、authority conflict、acceptance criteria と evidence を planning artifact に保持する。
+変更範囲が分からないときだけ[codex-repo-scout](codex-repo-scout.md)を使い、原因が分からないときだけ[codex-debug-discipline](codex-debug-discipline.md)を使います。製品やリポジトリに残す変更は[codex-implementation](codex-implementation.md)が担当します。
 
-境界が不明な場合だけ `codex-repo-scout`、原因が不明な場合だけ `codex-debug-discipline` を使う。恒久的な変更は `codex-implementation` に渡す。
+## 分け方と順序を決める
 
-## Planning Steps
+最初に明記するのは、目的と対象外の作業です。ユーザーの指示やリポジトリ、ブランチ、テスト、外部システムに由来する制約を整理してください。機能ごとに、動作を確認できるところまでを一つの作業にまとめます。
 
-1. objective と non-goals を明確にする。
-2. user、repo、branch、tests、external systems から constraints を列挙する。
-3. 候補 slices を作り、initial decomposition を確定する前に次の観点から疑う。
-   - 個別の file や component の最適化が system-level outcome を損なっていないか確認する。
-   - cross-cutting invariants、duplicated ownership、長期的な負債になる一時的解決を特定する。
-   - immediate implementation cost と maintenance、extension、operational、migration costs を比較する。
-   - task に見合う分析に留め、仮想的な将来ニーズのために speculative architecture を作らない。
-4. acceptance criteria に安定した ID を付け、各 ID を named focused evidence に対応付ける。
-5. slices を確定し、slice ごとに intent、write scope、dependencies、`acceptance_ids`、evidence、risk を持たせる。
-6. slices を `serial`、`parallel-safe`、`human-decision` に分類する。重要な specification/test/current-behavior conflict は `human-decision` とする。
-7. parent-owned work を明確にする。integration、final verification、release judgment、user report は parent が持つ。
+分け方を決める前に、個別のファイルや部品に都合のよい案が、システム全体の目的を損なわないか検討します。複数の作業で共通して守る条件や、担当の重複も確認してください。応急処置が長く残る可能性を考え、実装の手間と保守、拡張、運用、移行の負担を比べます。将来の仮定だけで設計を広げず、検討の深さは作業の規模に合わせます。
 
-## Slice Design
+各作業の記録に必要なのは、目的、変更できるファイル、依存関係、受け入れ条件、検証方法、リスクです。受け入れ条件には`AC1`のようなIDを付け、計画を改訂しても変えません。条件ごとに具体的なテスト名や確認方法を記してください。条件が複数の作業にまたがる場合は、各作業で得る検証結果と、どこで最終判定するかを明示します。
 
-良い slice は以下を満たす。
+| 分類 | 判断基準 |
+| --- | --- |
+| `serial` | 先に終える必要がある作業があるか、変更するファイルが重なる |
+| `parallel-safe` | 変更範囲が重ならず、実行順にも依存しない |
+| `human-decision` | 製品仕様、設計、セキュリティ、外部アクセスについて人の判断を待つ |
 
-- 単独で理解できる。
-- 変更ファイルの範囲が明確。
-- stable ID の acceptance criteria がある。
-- acceptance criteria に対応する named evidence がある。
-- 他の slice への依存が見える。
+仕様、テスト、現状の挙動が食い違い、重要な判断が残る場合は`human-decision`として扱います。統合、最終検証、リリース判断、ユーザーへの報告は親エージェントの担当です。
 
-## Subagent Use
+## 作業を委譲する条件
 
-委譲が許可され、親が有用な作業を進める間に bounded assignment を独立して実行できる場合に subagent を使う。file 数だけでは委譲しない。小さな変更、一本道の緊急修正、tooling が使えない場合、user が使わないよう求めた場合は使わない。
+委譲が許可され、担当範囲を限定した独立作業と親の作業を並行して進められる場合に、サブエージェントを使います。ファイル数だけでは判断しません。小さな編集、単一ファイルを順に直す作業、ほかの作業を止めている緊急対応は親が進めます。ツールが使えない場合やユーザーが委譲を望まない場合も、依存順に進めてください。
 
-- 現在使える機能と委譲方針に従う。依存関係、変更可能なパス、完了条件、確認方法を伝え、書き込みの競合を避ける。委譲できない場合は依存順に進める。終了操作は対応している場合に限り、追加作業がない段階で行う。
-- worker には実装または調査だけを任せる。
-- parent は objective、slice list、ownership map、dependency graph、final verification plan、unresolved risks を保持する。
-- worker 結果を統合し、conflicts を解消し、final verification を実行する。
-- 小さな作業や一本道の作業では、subagent が使える場合でも parent session で直接進める。
+実行環境が対応する機能と委譲方針を確認し、各担当に作業内容と依存関係、変更可能なファイル、受け入れ条件、確認方法を伝えます。既存の変更を保護し、変更範囲が重なる場合や順序に依存する編集は順番に進めてください。
 
-## Output
+各担当には、根拠となるパス、変更したファイル、検証結果、残るリスクの報告を求めます。親は全体の目的と作業一覧、担当、依存関係、最終検証の計画、未解決のリスクを管理します。結果を統合して食い違いを解消したら、最終検証を行い、リリースの可否を判断してください。担当を終了する操作は、機能が利用できて追加作業が不要な場合に限ります。
 
-planはplanningが所有するworkflow/evidence artifactである。write scopeを割り当てても、恒久的なproduct/repository behavior editは `codex-implementation` が所有する。
+## 計画を残す場所
 
-小さな edits や skill evaluation では、conversation 内の checklist で十分。広い work では、JSON など再利用しやすい structured plan を使う。
+計画の作成と更新は計画段階で行います。計画で変更範囲を割り当てた後も、実際のファイルを変更するのは実装段階です。
+
+通常は会話の中で計画を示します。小さな変更やスキル評価なら、簡単なチェックリストで十分です。ファイルに残すのは、ユーザーが保存を求めた場合、リポジトリに計画を残す慣例がある場合、作業が複数のセッションにまたがる場合に限ります。
+
+保存先はリポジトリの慣例に従うか、`docs/plans/<short-name>.json`を使います。次の例は、作業と検証方法の両方から`acceptance_ids`で受け入れ条件を参照する形式です。
+
+```json
+{
+  "objective": "",
+  "non_goals": [],
+  "constraints": [],
+  "acceptance_criteria": [
+    {
+      "id": "AC1",
+      "outcome": ""
+    }
+  ],
+  "slices": [
+    {
+      "id": "S1",
+      "title": "",
+      "write_scope": [],
+      "dependencies": [],
+      "parallel": false,
+      "acceptance_ids": ["AC1"],
+      "evidence": [
+        {
+          "name": "focused-check",
+          "acceptance_ids": ["AC1"],
+          "method": ""
+        }
+      ],
+      "risk": "",
+      "status": "pending"
+    }
+  ],
+  "final_verification": []
+}
+```

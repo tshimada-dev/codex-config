@@ -4,92 +4,102 @@ source_blob: c20b761b987b4d7bc847ffa04b3547d3227d1194
 canonical: false
 ---
 
-# command-policy.rules 日本語参考訳
+# コマンドの実行可否と審査の基準
 
-この文書は `rules/command-policy.rules` の日本語参考訳です。Codex が実行時に読む canonical な定義は英語版の `.rules` ファイルです。
+Codexは[英語版のcommand-policy.rules](../../../rules/command-policy.rules)で、コマンドの先頭に一致する規則を調べます。どの規則にも一致しない場合は、実行環境やサンドボックスの既定の設定が適用されます。
 
-## 基本方針
+| 判定 | 扱い | このファイルでの指定 |
+| --- | --- | --- |
+| `allow` | 実行を許可する | `git status`のみ |
+| `prompt` | 実行前に審査する | 以下の表にあるコマンドや引数の組み合わせ |
+| `forbidden` | 実行を禁止する | 個別の指定なし |
 
-このファイルは保守的に運用する。日常的に安全だと分かったコマンドだけ、具体的に許可する。
+`allow`に追加できるのは、日常的に使って安全を確認した読み取り専用のコマンドだけです。コマンドを具体的に指定してください。リポジトリが定義するビルドやテストでは任意のコードを実行できるため、ユーザー設定では`prompt`を使います。
 
-allow rule を追加するのは、読み取り専用 command に限る。repository が定義する build/test command は任意コードを実行できるため、user layer では review decision を必要とする `prompt` にする。共有 config は、対象となる prompt decision を automatic approvals reviewer に送る。手動 approval dialog を避けるためだけに `prompt` を `allow` へ置き換えてはならない。信頼済み repository では、その project config layer が trust された後に、より限定的な project-local allow rule を追加できる。package install、networked tools、publish、deploy、migration、remote mutation、cost-incurring cloud operations、破壊的 command は `prompt` または `forbidden` のままにする。
+共有設定では、自動審査の対象になる`prompt`の判定を承認審査機能に送ります。手動の確認画面を省くために`allow`へ変更してはいけません。信頼済みのリポジトリでプロジェクト設定も信頼済みになれば、プロジェクト内に限り、対象をさらに絞った`allow`を追加できます。
 
-## allow
+パッケージの導入、ネットワークを使うツール、公開、デプロイ、マイグレーション、リモートの変更、費用が発生するクラウド操作、破壊的なコマンドは`prompt`か`forbidden`のままにしてください。実行環境の審査を通っても、ユーザーが承認した範囲は広がりません。
 
-以下は読み取り専用操作として扱い、許可する。
+## Gitの共通オプションと参照操作
 
-- `git status`
+Gitの共通オプションで参照先を変更したり、審査が必要な操作を続けて指定したりできます。`git`の直後に次のいずれかがあれば、共通オプションが複数続く場合も審査の対象です。
 
-## forbidden
+`-C`、`-c`、`--no-pager`、`--paginate`、`-p`、`-P`、`--bare`、`--git-dir`、`--work-tree`、`--no-optional-locks`、`--literal-pathspecs`、`--no-replace-objects`
 
-現時点では、このファイルで完全禁止する個別コマンドは定義しない。危険な操作や外部状態を変える操作は `prompt` に入れ、明示的なユーザー確認を必須にする。
+たとえば`git -C repo push`と`git -c color.ui=false diff`が該当します。任意の`--名前=値`や、オプションと値を連結した書き方をすべて判別することはできません。
 
-## prompt
+検索や差分の表示でも、設定やオプションによって外部のプログラムが動きます。実行前にリポジトリが信頼済みか確認してください。
 
-以下は実行前の審査対象とする。実行環境の審査で、ユーザーが指定した対象や許可の範囲は広がらない。
+| 審査するコマンド | 理由と例 |
+| --- | --- |
+| `rg` | `--pre`で任意の前処理を実行できます。`rg workflow`も`rg --pre pwsh workflow`も対象です。 |
+| `git diff` | `git diff --ext-diff`のほか、`textconv`や外部の差分ドライバーを使う設定で外部コマンドを実行できます。 |
+| `git log`、`git show` | パッチの表示、`textconv`、外部の差分ドライバーを使うオプションで外部コマンドを実行できます。 |
 
-- `git -C`、`git -c`、`git --no-pager` など、列挙した先頭の共通オプションを含む操作も審査する。引数を連結した形式や任意の `--名前=値` を網羅する仕組みではない。規則に一致しない場合も操作の許可は別途確認する。
-- `terraform` と `kubectl` は、`-chdir=…` や `--context=…` などの指定位置にかかわらずコマンド全体を審査する。参照操作も含む。
+## スクリプト、テスト、ビルド
 
-- `npm run build`: repository-controlled build script を実行するため、repository trust の確認が必要。
-- `npm run <script>`: repository-controlled script を実行するため、repository trust の確認が必要。
-- `npm test`: repository-controlled test script を実行するため、repository trust の確認が必要。
-- `uv run pytest`: test と依存関係が任意コードを実行できるため、repository trust の確認が必要。
-- `uv run ruff check`: repository-controlled tooling や plugin がコードを実行できるため、repository trust の確認が必要。
-- `uv run mypy`: repository-controlled tooling や plugin がコードを実行できるため、repository trust の確認が必要。
-- `rg`: `--pre` が任意のpreprocessorを実行できるため、user layerではrepository trustの確認が必要。
-- `git diff`: `--ext-diff`、textconv、external diff driverが外部commandを実行できるため、repository trustの確認が必要。
-- `git log`、`git show`: patch/textconv/external diff optionが外部commandを実行できるため、repository trustの確認が必要。
-- `npm exec`、`npx`、`pnpm`、`yarn`、`bun`、`deno`、`uvx`: project scriptやdownload済みtoolを実行できる。
-- `make`、`cargo`、`go`、`dotnet`、`mvn`、`gradle`、`gradlew`: repository-controlled build/test/plugin処理を実行できる。
-- `git push`: リモートリポジトリを変更するため、明示的な確認が必要。
-- `git reset --hard`: ローカル作業を破棄する。
-- `git clean`: untracked files を削除する可能性がある。
-- `git checkout --`: ファイル編集を破棄する可能性がある。
-- `git restore`: ファイル編集を破棄する可能性がある。
-- `rm -rf`: 再帰削除は明示的な制御が必要。
-- `Remove-Item`: PowerShell でローカルファイルを削除する可能性がある。
-- `rm`: PowerShell の削除 alias としてローカルファイルを削除する可能性がある。
-- `del`: Windows の削除コマンドとしてローカルファイルを削除する可能性がある。
-- `erase`: Windows の削除コマンドとしてローカルファイルを削除する可能性がある。
-- `rmdir`: Windows のディレクトリ削除コマンドとしてローカルファイルを削除する可能性がある。
-- `rd`: Windows のディレクトリ削除コマンドとしてローカルファイルを削除する可能性がある。
-- `cmd /c del`: cmd 経由でローカルファイルを削除する可能性がある。
-- `cmd /c rmdir`: cmd 経由でローカルファイルを削除する可能性がある。
-- `gh release`: リモートの release 状態を変更する。
-- `npm publish`: 外部 package state を変更する。
-- `gh pr create`: pull request を作成する。
-- `gh pr merge`: pull request を merge する。
-- `npm install`: lockfile や依存関係を変更し、依存を download する可能性がある。
-- `pip install`
-- `python -m pip install`
-- `uv sync`
-- `uv add`
-- `winget install`
-- `gcloud`
-- `gsutil`
-- `aws`
-- `terraform plan`
-- `terraform apply`
-- `terraform destroy`
-- `kubectl apply`
-- `kubectl delete`
-- `helm upgrade`
-- `helm uninstall`
-- `cdk deploy`
-- `cdk destroy`
-- `sam deploy`
-- `serverless deploy`
-- `pulumi up`
-- `pulumi destroy`
-- `psql`
-- `mysql`
-- `influx`
-- `docker compose up`
-- `docker compose down -v`
-- `docker system prune`
-- `docker volume prune`
-- `alembic upgrade`
-- `alembic downgrade`
+リポジトリが定義した処理や、取得したツールを実行できるコマンドです。リポジトリの信頼状態を先に確認してください。
 
-Cloud / infrastructure tools は読み取り専用に近い command と remote mutation を両方持つ。account、workspace、region、context、target environment が明確になるまでは、provider CLI や plan command も `prompt` に残す。apply、deploy、destroy、delete 系は remote resource の変更、cost 発生、data deletion につながるため、常に明示確認を必須にする。
+| 審査するコマンド | 実行できる処理や該当例 |
+| --- | --- |
+| `npm run <script>` | `npm run build`、`npm run lint`、`npm run typecheck`など、リポジトリのスクリプトを実行 |
+| `npm test` | `npm test -- --watch=false`など、引数の有無を問わずテストスクリプトを実行 |
+| `uv run` | `uv run pytest`、`uv run ruff check .`、`uv run mypy src`など、テストや依存先、ツール、プラグインのコードを実行 |
+| `npm exec`、`npx`、`bun` | リポジトリ内のコードやダウンロードしたコードを実行 |
+| `pnpm`、`yarn` | スクリプトを実行したり依存関係を変更したりする |
+| `deno` | プロジェクトのコードを実行し、設定で許可された機能を使用 |
+| `uvx` | ツールをダウンロードして実行 |
+| `make` | リポジトリ内のターゲットに定義された任意のコマンドを実行 |
+| `cargo` | ビルド、テスト、プラグイン、ビルドスクリプトを実行 |
+| `go` | テスト、生成ツール、ツールチェーンのフックを実行 |
+| `dotnet` | ビルド、テスト、ツールを実行 |
+| `mvn`、`gradle`、`gradlew`、`./gradlew` | Mavenのゴール、Gradleのビルドやラッパー、プラグインでリポジトリ内の処理を実行 |
+
+## ファイルの削除、リモートの変更、公開
+
+次の操作は手元の変更を失ったり、リモートの状態を変えたりするため、ユーザーの明示的な承認が必要です。
+
+| 審査するコマンド | 影響 |
+| --- | --- |
+| `git push` | リモートリポジトリを更新する |
+| `git reset --hard`、`git checkout --`、`git restore` | 手元の編集内容を破棄することがある |
+| `git clean` | Gitが追跡していないファイルを削除することがある |
+| `rm -rf` | ファイルやディレクトリを再帰的に削除する |
+| `Remove-Item`、`rm` | PowerShellのコマンドや別名で手元のファイルを削除することがある |
+| `del`、`erase`、`rmdir`、`rd`、`cmd /c del`、`cmd /c rmdir` | Windowsでファイルやディレクトリを削除することがある |
+| `gh release`、`npm publish` | リモートのリリース情報や外部のパッケージを更新する |
+| `gh pr create`、`gh pr merge` | プルリクエストを作成またはマージする |
+
+## パッケージと実行環境の変更
+
+| 審査するコマンド | 影響 |
+| --- | --- |
+| `npm install` | ロックファイルを更新したり依存パッケージを取得したりすることがある |
+| `pip install`、`python -m pip install` | 依存パッケージを取得し、ローカル環境を変更する |
+| `uv sync`、`uv add` | 依存パッケージを取得し、環境やプロジェクトの設定を変更することがある |
+| `winget install` | パッケージをインストールし、端末の環境を変更する |
+
+## クラウドとインフラ
+
+クラウドの操作には参照と変更の両方があります。アカウント、ワークスペース、リージョン、コンテキスト、対象環境が分かるまでは、各社のCLIや計画を表示するコマンドも`prompt`のままにしてください。適用、デプロイ、破棄、削除はリモートの変更や課金、データの消失につながるため、必ず明示的な承認を得ます。
+
+| 審査するコマンド | 確認する内容 |
+| --- | --- |
+| `gcloud`、`gsutil`、`aws` | 参照または変更するリソースと課金の可能性 |
+| `terraform` | ディレクトリ、ワークスペース、バックエンド、プロバイダー、操作の影響 |
+| `kubectl` | クラスター、コンテキスト、名前空間、認証に使う設定、操作内容 |
+| `helm upgrade`、`helm uninstall` | クラスター内で更新または削除するリリース |
+| `cdk deploy`、`sam deploy`、`serverless deploy`、`pulumi up` | インフラの変更内容と課金の可能性 |
+| `cdk destroy`、`pulumi destroy` | 削除するインフラの範囲 |
+
+`terraform`と`kubectl`はオプションの位置を問わず、参照操作も含めて審査します。`terraform plan`、`terraform apply`、`terraform destroy`、`terraform -chdir=example apply`はいずれも対象です。Kubernetesでは`kubectl apply`、`kubectl delete pod example`、`kubectl --context=example get pods`などが該当します。
+
+## データベースとDocker
+
+| 審査するコマンド | 影響と確認事項 |
+| --- | --- |
+| `psql`、`mysql`、`influx` | リモートのデータを参照、変更できるため接続先を確認する |
+| `docker compose up` | ローカルでサービスが起動し、処理が続くことがある |
+| `docker compose down -v` | ボリュームを削除するため、サービスのデータが失われることがある |
+| `docker system prune`、`docker volume prune` | ローカルのリソースや永続データを含むボリュームを削除するため、明示的な承認を得る |
+| `alembic upgrade`、`alembic downgrade` | データベースのマイグレーションを実行するため、ユーザーの明示的な指示を確認する |

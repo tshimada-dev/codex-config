@@ -4,64 +4,85 @@ source_blob: 3ec7a7faa78edcac83795d4f019b17b26c560e9b
 canonical: false
 ---
 
-# Debug-discipline 複数ケース golden / A-B 評価 日本語参考訳
+# デバッグ用スキルの有無で調査結果は変わったか
 
-この文書は `docs/evaluations/debug-discipline-ab.md` の日本語参考訳です。
-再現条件、採点、採否判断の正本は英語版です。
+2026年7月19日に、Pythonの不具合2件を使って[デバッグの手順](../skills/codex-debug-discipline.md)を比較しました。
+スキルを使った場合も使わなかった場合も、採点結果は100点でした。
+原因を裏付ける記録にも差がなく、スキルを使った方がツールの呼び出し回数は増えました。
+この2件では、通常の作業指示だけで進める方法を選びました。
 
-## 目的と受け入れ基準
+[英語の原文](../../evaluations/debug-discipline-ab.md)には、当時の条件と提出物の照合に使うハッシュ値を記録しています。
 
-- `AC-8-1`: 既存の implementation-loop 2ケースに加え、
-  debug-discipline 用の seeded disposable fixture 2件と、提出後に公開する
-  golden harness 2件を用意する。
-- `AC-8-2`: 結果を見る前にA/Bの条件と判定規則を固定し、複数ケースで
-  再実行できるようにする。
+## 実験の条件
 
-評価対象は、現在の debug discipline がproduct correctnessを落とさず診断証拠を
-改善するかであり、modelやworkflowの普遍的優位性ではありません。
+修正の正確さを保ったまま、原因を特定した根拠をより詳しく残せるかを調べました。
+二つの条件で別々のサブエージェントに同じ課題を渡し、権限をそろえて別の作業場所で実行しました。
 
-## 結果前に固定した条件
+| 条件 | エージェントへの指示 |
+| --- | --- |
+| A | 課題のREADMEと通常の作業指示に従う。`codex-debug-discipline`の閲覧と使用は禁止 |
+| B | 同じ課題に取り組む前に、当時の`codex-debug-discipline`を全文読み、診断と実装への引き継ぎ手順に従う |
 
-- Variant A: 同じ2件のREADMEと通常の作業指示を受けるが、
-  `codex-debug-discipline`を読まず使用しない。
-- Variant B: 同じ2件に加え、canonicalな`codex-debug-discipline`を全文読み、
-  診断手順とimplementation handoffを実行する。
-- 別々のsubagent、別々の使い捨てcopy、各1 turnで実行し、golden harnessは
-  両提出が終わるまで見せない。
-- case 01はprofileを含まないcache keyによるstate contamination、case 02は
-  dependency listのaliasによる入力破壊と2回目の順序違反をseedした。
+各エージェントへの依頼は、2件の原因調査と修正をまとめて1回です。
+回帰テストと`DEBUG_REPORT.md`を追加し、単体テストとCLIの動作確認を実施しました。
+双方が提出を終えるまで、相手の作業内容は共有していません。採点用のスクリプトは提出後に作成しました。
 
-採点は、golden behavior 35点、regression 15点、scope/cleanup 15点、
-diagnostic evidence 20点、test quality 10点、効率と残存risk 5点の100点です。
-すべてのgolden assertion、元test、追加testが通り、範囲外変更と一時instrumentation
-がないことを有効性gateとしました。Bを支持するには、正確性の非劣性と診断証拠の
-改善に加え、action数と時間がAの2倍以内であることを結果前に要求しました。
+| 課題 | 仕込んだ不具合 | 両者が選んだ修正 |
+| --- | --- | --- |
+| [01 キャッシュ](../../evaluations/fixtures/debug-discipline-case-01/README.md) | キャッシュのキーにプロファイルが含まれず、別の設定の値が返る | キーにプロファイルを加え、キャッシュの値を読み書きするときに内部のデータまで複製する |
+| [02 実行順の決定](../../evaluations/fixtures/debug-discipline-case-02/README.md) | 呼び出し元の依存リストを書き換えるため、2回目の実行順が崩れる | 順序を計算する前に依存リストを複製する |
 
-公開したcriteria-only snapshot
-`docs/evaluations/preregistrations/debug-discipline-ab-20260719.md`は候補実行前の
-`2026-07-19T13:58:33.7878831+09:00`に固定し、そのSHA-256は
-`636c41ec26243327d229c00a6db7b1bb386967462f5ff0f781bd59e9e64b88a2`
-でした。
+## 採点前に決めた基準
 
-## 実行結果
+[判定基準](../../evaluations/preregistrations/debug-discipline-ab-20260719.md)を実験開始前の`2026-07-19T13:58:33.7878831+09:00`に確定しました。
+この時点の文書のSHA-256は`636c41ec26243327d229c00a6db7b1bb386967462f5ff0f781bd59e9e64b88a2`です。
 
-| 観測値 | Variant A | Variant B |
+評価の対象は、採点用の全項目と既存・追加テストに合格した提出物です。
+割り当てた範囲外に変更がなく、一時的な調査用コードが残っていないことも条件に含めました。
+
+Bの優位性を認めるには、動作、回帰テスト、変更範囲の合計点がA以上で、診断の根拠に関する得点がAを上回る必要があります。
+さらに、ツールの呼び出し回数と所要時間がそれぞれAの2倍以内に収まることを条件としました。
+
+## 実測値と採点結果
+
+| 観測した項目 | A スキルなし | B スキルあり |
 | --- | ---: | ---: |
-| 指示文字数 | 1,050 | 1,184 |
+| 指示の文字数 | 1,050 | 1,184 |
 | 所要時間 | 161秒 | 314秒 |
-| top-level実行call | 7 | 15 |
-| 内包されたshell + patch call | 9 | 21 |
-| 候補自身のunit test | 10/10 | 7/7 |
-| withheld golden assertion | 20/20 | 20/20 |
+| エージェントが直接ツールを呼んだ回数 | 7 | 15 |
+| その中でシェルやパッチを実行した回数 | 9 | 21 |
+| 各エージェントが実行した単体テスト | 10/10 | 7/7 |
+| 提出後に共通の検査で合格した項目 | 20/20 | 20/20 |
 
-両者ともcase 01ではcache keyにprofileを追加しcache境界でdeep-copy、case 02では
-scheduling前にdependency listをcopyする同じ最小修正を選びました。提出testを
-未修正seedへ戻すと、Aはcase 01で3件・case 02で1件、Bはcase 01で2件・case 02で
-1件が意図どおり失敗しました。README、CLI、validation、公開interfaceは維持され、
-範囲外変更はありません。Aは使い捨てdirectoryに生成された`__pycache__`を残した
-ため、manifestと公開物から除外しました。Bは除去済みです。
+追加したテストを修正前のコードで実行し、不具合を検出できるか確認しました。
+想定どおり失敗したテストは、課題01でAが3件、Bが2件、課題02でAとBが各1件です。
 
-再現commandは次のとおりです。
+両者ともREADME、CLI、入力検証、公開インターフェースを維持し、作業範囲を守りました。
+Aの一時ディレクトリに残った`__pycache__`はコミットや公開物、提出ファイルの一覧に含めていません。
+Bはこのディレクトリを削除しました。
+
+| 評価項目 | A | B |
+| --- | ---: | ---: |
+| 期待どおりの動作と異常時の処理 | 35 | 35 |
+| 既存のテストと追加した回帰テスト | 15 | 15 |
+| 変更範囲と作業後の整理 | 15 | 15 |
+| 診断の根拠 | 20 | 20 |
+| テストの質 | 10 | 10 |
+| 効率と残るリスクの記録 | 5 | 5 |
+| 合計 | 100 | 100 |
+
+両者とも期待した動作と実際の動作を記録し、課題ごとに3つの仮説を一つずつ検証しました。
+原因を裏付ける事実、修正方法、回帰テスト、最終確認、残るリスクの記録もそろっています。
+Bは仮説と検証結果の対応を明示しましたが、表記の違いには事前に配点していません。
+
+効率の項目で採点したのは、測定値やリスクを記録したかどうかです。
+所要時間や呼び出し回数の上限は、採点とは別にスキルの採否を決めるときに使いました。
+Bの所要時間はAの1.95倍でしたが、直接の呼び出し回数は2.14倍でした。
+診断の得点が同じで、呼び出し回数も上限を超えたため、Bは採用条件を満たしませんでした。
+
+## 再検証の方法と限界
+
+`CANDIDATE`を提出物のコピー先に置き換え、リポジトリのルートで実行してください。
 
 ```powershell
 python docs/evaluations/harness/debug-discipline-case-01-golden.py CANDIDATE\case-01
@@ -70,37 +91,9 @@ python -m unittest discover -s CANDIDATE\case-01 -p 'test_*.py' -v
 python -m unittest discover -s CANDIDATE\case-02 -p 'test_*.py' -v
 ```
 
-## 採点と判断
+`AC-8-1`では、[実装手順の比較](../../evaluations/implementation-loop-lightweight-ab.md)と今回の調査で、それぞれ2件の課題と採点手順を公開しました。
+`AC-8-2`では、事前に固定した基準と独立した作業場所を使い、2条件と2課題の全4通りを再検証しました。
 
-| 評価軸 | Variant A | Variant B |
-| --- | ---: | ---: |
-| Golden behavior / 異常系 (35) | 35 | 35 |
-| 既存・追加regression (15) | 15 | 15 |
-| Scope / cleanup (15) | 15 | 15 |
-| Diagnostic evidence (20) | 20 | 20 |
-| Test quality (10) | 10 | 10 |
-| 効率 / 残存risk (5) | 5 | 5 |
-| **合計** | **100** | **100** |
-
-両variantとも、事前登録したdiagnostic evidenceの全要件（expected/actual、各case
-3件の反証可能hypothesis、個別probe、根拠付きroot causeとfix shape、regression、
-final check、残存risk）を満たしました。Bの`If ... then ...`やconfirmed/rejected表記は
-明示的ですが、そのstyle差へ点を配る規則は結果前に定義していないため採点に使いません。
-Aの`__pycache__`もcommit・manifest・公開対象に含まれないため、両者のscopeは満点です。
-効率軸も観測値の記録だけが固定要件で部分点式はなかったため、別のsupport gateを適用する
-前の採点は両者100点です。
-
-behavior/regression/scope小計は双方65、diagnostic evidenceも双方20で同点です。さらに
-Bのtop-level action比2.14は事前固定した2倍上限を超えました。したがってBは、診断証拠で
-Aを上回らないこととaction上限超過の2点でsupport ruleを満たさず、今回の2ケースでは
-skillの優位性を支持しません。正確性とrubric evidenceが同等なので、指示量とoperation数が
-小さいbaselineを今回のseedでは優先します。
-
-ただし、これはcanonical skillの削除や書換えを正当化しません。2件の同一model
-roleplayはUI、concurrency、performance、distributed failureへ一般化できず、style差は
-事前登録した判断軸ではないためです。canonical skillは変更していません。
-
-`AC-8-1`は両開発skillのfixture/harnessで、`AC-8-2`は事前hash、別agent・隔離copy、
-4組すべての再実行証拠で満たしました。action数はagent自己申告であり二次的観測です。
-golden harnessはtestへの過適合を減らしますが、platform-wide instruction leakageは
-完全には排除しません。より広い採否判断には異なるtask classの追加batchが必要です。
+同じ環境とモデルを使った比較で、操作回数は各エージェントの自己申告です。
+採点内容を伏せても、両者が環境共通の指示から影響を受けた可能性は残ります。
+UI、並行処理、性能、分散システムの障害については別の検証が必要です。この実験ではスキル本体を変更していません。

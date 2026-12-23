@@ -4,80 +4,95 @@ source_blob: 4e51c7821be38e86c7fce4da061c1ad749af0dc8
 canonical: false
 ---
 
-# Development Workflow Contract 日本語参考訳
+# 開発の共通ルール
 
-この文書は `rules/development-workflow.md` の日本語参考訳です。Codex が実行時に読む canonical な定義は英語版です。
+本格的な実装、不具合やCIの修正、レビューに進めるかの判断には[英語版の共通ルール](../../../rules/development-workflow.md)を適用します。リポジトリ固有の指示で要件を厳しくすることはできますが、明示せずに緩めてはいけません。
 
-## 期待結果と証拠
+## 期待する結果と確認方法を決める
 
-重要な実装、bug fix、CI fix、review readiness では、変更前に「何が true になるべきか」、non-goals/constraints、観測方法を定義する。小さく低リスクな変更は `Outcome: ...; Evidence: ...` の1行でもよい。広い、曖昧、高リスクな作業では acceptance criterion に ID を付け、自動 check または明示的な manual probe と対応付ける。
+動作を変える前に、変更後の動作、対象外の事項や制約、結果の確認方法を示してください。小さくリスクの低い変更なら`Outcome: ...; Evidence: ...`の1行で十分です。範囲が広い場合や曖昧な場合、リスクが大きい場合は、受け入れ条件ごとにIDを付けます。各IDに自動テストか具体的な手動の確認手順を対応付けてください。
 
-情報源が競合する場合の優先順位は次のとおり。
+情報が食い違うときは、次の順で判断します。
 
-1. safety、permission boundary、上位 instruction。
-2. ユーザーの最新の明示判断と承認済み acceptance criteria。
-3. リポジトリが source of truth として指定した specification または contract。
-4. 既存 test と現在挙動。これらは証拠だが、自動的な最上位 authority ではない。
+1. 安全上の制約、権限の範囲、上位の指示
+2. ユーザーが最後に明示した判断と承認済みの受け入れ条件
+3. リポジトリで基準に指定された仕様や契約、資料
+4. 既存のテストと現在の動作
 
-重要な競合を推測で解消せず、その挙動を所有する authority の判断を得る。
+既存のテストと動作は現状を知る手がかりです。それだけで正しい仕様とは判断できません。重要な食い違いは記録し、その動作を決める権限を持つ人に判断を求めてください。
 
-適用する指示と既存の変更を確認する。変更範囲、周辺の実装例、検証方法がそろったら調査を終える。不明点が残る場合は、必要な範囲だけを安全に追加確認する。
+適用する指示と既存の変更を確認し、変更範囲、周辺の実装例、信頼できる確認方法が分かったら調査を終えます。不明点が残る場合は、安全に確認できる最小限の範囲で追加調査してください。
 
-## 実装中のフィードバック
+## 実装中に動作を確かめる
 
-安定し、決定的で、対象挙動に関係し、実行コストが妥当な test seam がある場合は focused test-first loop を優先する。
+対象の動作を切り分けてテストでき、同じ条件なら結果が安定し、実行の負担も小さい場合は、先にテストを書く方法を優先します。
 
-1. focused check を追加または更新し、意図した理由で失敗することを確認する。
-2. 期待結果を満たす最小の一貫した変更を実装する。
-3. focused check を再実行し、証拠を失わずに refactor する。
+1. 対象を絞ったテストを追加または更新し、意図した理由で失敗することを確かめます。
+2. 期待する結果を満たすために必要な変更だけを、ひとまとまりで実装します。
+3. 同じテストを再実行してください。結果を確認できる状態を保ちながらコードを整理します。
 
-この loop が実務上難しい場合は、恒久変更の前に理由を記録し、characterization test、CLI/HTTP reproduction、fixture、static/policy check、render inspection、browser probe、manual procedure など最小の信頼できる代替 feedback を用意する。flaky、無関係、理由不明の failure は有効な test-first の Red として扱わない。final verification では統合結果を評価するが、以下の条件を満たす実装中の証拠は再利用できる。
+テストを先に書くのが難しければ、恒久的な変更を加える前に理由を記録してください。代わりに、結果を確かめられる最小限の方法を用意します。たとえば現状の動作を記録するテスト、CLIやHTTPでの再現、テスト用データ、静的解析や規則の検査、描画結果の確認、ブラウザーでの操作、具体的な手動手順です。
 
-## ワークフローphase
+結果が不安定な失敗、変更に関係のない失敗、理由を説明できない失敗は、想定した不具合を再現できた根拠にはなりません。実装中は必要に応じて確認を繰り返し、最終検証では変更を統合した状態で結果を判断してください。後述の条件を満たせば実装中の検証結果を再利用できます。
 
-plan、run note、handoff では次のphase名を使う。
+## 作業の段階と担当範囲
 
-- `intake`: request、risk、authority、execution pathを分類する。
-- `scouting`: repository constraints、conventions、実行可能なcheckを発見する。
-- `planning`: decision、acceptance evidence、dependencies、安全なsliceを記録する。
-- `debugging`: defectを再現し、hypothesisを検証し、root causeとregression evidenceを確立する。
-- `implementation`: product/repository behaviorの恒久変更を行い、focused feedbackを得る。
-- `verification`: 統合結果を期待結果に対して独立に評価する。
-- `readiness`: evidence、残存risk、review/release readinessを分類する。
-- `paused`: 意図的な中断中に再開可能な状態を保存する。
-- `handoff`: current state、evidence、decision、次のowned actionを引き継ぐ。
+計画、作業ノート、引き継ぎには次の段階名を使ってください。新しい事実によって期待する結果が変わったときや、検証で問題が見つかったときは前の段階に戻れます。
 
-evidenceにより期待結果が変わる場合やverification findingが戻る場合、phaseは前段へloopしてよい。`paused`と`handoff`はcontinuity stateであり、implementation workを所有しない。
+| 段階 | 担当する作業 |
+| --- | --- |
+| `intake` | 依頼内容、リスク、権限を整理し、作業の進め方を決める |
+| `scouting` | リポジトリの制約、慣習、実行できる検証コマンドを調べる |
+| `planning` | 決定事項、受け入れ条件ごとの確認方法、依存関係、安全に進められる作業単位を記録する |
+| `debugging` | 不具合を再現し、仮説を検証する。原因の根拠を集め、再発を検出するテストの内容を決める |
+| `implementation` | 製品の動作やリポジトリの運用に関わるファイルを変更し、変更箇所を検証する |
+| `verification` | 統合した結果が期待どおりかを、実装とは独立に確かめる |
+| `readiness` | 検証結果と残るリスクを整理し、レビューやリリースに進めるかを判定する |
+| `paused` | 意図的に中断する間、再開に必要な情報を保存する |
+| `handoff` | 現状、判断の根拠、決定事項、次の行動と担当者を引き継ぐ |
 
-## 所有権と遷移
+### ファイルの変更と作業記録を分ける
 
-成果物を2種類に分ける。
+製品の動作やリポジトリの運用を定めるファイルの変更は、すべて`implementation`が担当します。ソースコード、テスト、設定、マイグレーション、利用者向け文書、スクリプト、作業規則が対象です。
 
-- product/repository behavior artifactは、source、test、configuration、migration、user-facing documentation、script、workflow policyなど、出荷挙動またはrepository operationを定義する恒久fileである。これらのeditはimplementationが所有する。
-- workflow/evidence artifactは、intake note、scouting finding、plan、debug transcript、run note、verification result、readiness report、commit message、PR textなど、作業の理解と評価を記録する。これらはevidenceを生成するphaseが所有する。
+作業の経緯や判断の根拠は、それぞれの段階で記録してください。依頼の整理、調査結果、計画、デバッグの記録、作業ノート、検証結果、判定報告、コミットメッセージ、PR本文が該当します。
 
-intake/scoutingは制約とverification候補を発見するが、product behaviorを推測で決めない。planningはplanとevidence mappingを所有するが、planに記載した恒久editは所有しない。debuggingはreproduction、hypothesis、root-cause evidence、regression-test shape、明示的にtemporaryなprobeを所有し、広いfixはplanning、bounded fixはimplementationへ渡す。implementationはverification/readinessから戻った修正を含むすべての恒久editを所有する。verificationは統合結果を独立確認し、恒久edit findingをimplementationへ戻して再検証する。readinessはclassificationとpackaging evidenceを所有するが、恒久file correctionはimplementationへ戻す。
+`intake`と`scouting`では制約と検証方法の候補を調べます。製品の新しい動作を推測で決めてはいけません。`planning`の担当は計画と検証方法の対応付けまでです。
 
-## 最終検証と readiness
+`debugging`で行う調査用の変更は、一時的だと明示したものに限ります。原因を確認したら、広範囲の修正は`planning`へ、範囲が明確な修正は`implementation`へ引き継いでください。
 
-final verification は実装後の統合結果を評価する。リポジトリの実コマンドを確認し、狭い check から始め、変更した contract に応じて広げる。local substitute と CI-equivalent evidence は区別する。
+`verification`で修正が必要と分かったら、`implementation`に戻し、修正後に再検証します。`readiness`の担当は判定と根拠の取りまとめです。ここで見つかったファイルの修正も`implementation`に戻してください。`paused`と`handoff`では作業を再開できるように記録を整え、実装は行いません。
 
-記録済みの pass が最終的な関連 code/diff、configuration、dependencies、environment、expected outcomes をカバーし、後続変更や未解決 failure で無効化されていない場合は再利用する。command/probe、結果、検証対象の状態を記録し、phase 遷移だけでは再実行しない。不足・無効化された check を実行し、時刻依存・flaky・外部依存の証拠は鮮度や信頼性が重要なら再確認する。repo/user が fresh check を要求している場合は従う。
+## 最終検証と判定
 
-- `ready`: 必須証拠がすべて pass し、未解決の重要な競合がない。
-- `conditionally-ready`: 必須証拠は pass したが、任意の証拠を skip した、または受容済みの残存リスクがある。
-- `not-ready`: 必須証拠がない/失敗している、期待結果が未解決、または重要リスクが未受容。
+実装後は、リポジトリで実際に使うコマンドを確認してください。変更の効果を判断できる最小の検証から始め、変更した仕様に応じて対象を広げます。ローカルで代用した確認とCIと同等の確認は区別して記録してください。
 
-## Worktree の保持
+合格した検証を再利用できるのは、対象のコードや差分、設定、依存関係、実行環境、期待する結果が最終版でも検証範囲に含まれる場合です。その後の変更や未解決の失敗によって結果が無効になっていないか確かめてください。コマンドまたは確認手順、結果、検証した状態を記録してあれば、作業の段階が変わっただけで再実行する必要はありません。
 
-既存および途中で見つかった local change は、current task で自分が作ったもの以外 user-owned と扱う。変更済み target file を編集する前に現在内容と diff を確認し、自分が所有しない hunk を特定して可能なら避けて編集する。依頼された変更が同じ箇所の unknown user work と重要に衝突する場合は停止し、簡潔な質問を1つ行う。無関係な user work を stage、overwrite、move、delete しない。
+未実施の確認と結果が無効になった確認は実行します。時刻や外部環境に依存する検証、結果が不安定な検証は、結果の新しさや信頼性が判断に関わる場合に再実行してください。ユーザーやリポジトリが最新の状態での検証を求めていれば、その指示に従います。
 
-## Cross-shell path safety
+| 判定 | 条件 |
+| --- | --- |
+| `ready` | 必須の確認がすべて成功し、重要な食い違いが残っていない |
+| `conditionally-ready` | 必須の確認はすべて成功したが、任意と明示された確認を省略したか、承認を得たリスクが残っている |
+| `not-ready` | 必須の確認が不足または失敗している、期待する結果が未確定、または重大なリスクについて承認を得ていない |
 
-path discovery、validation、destructive mutation は同じ shell 内で完結させる。recursive delete/move の前に、Windows では `Resolve-Path`、Linux/WSL では `readlink -f` など platform-native canonicalizer で target を解決し、意図した exact path または parent 配下であることを確認する。
+## ユーザーの変更を保護する
 
-PowerShell から WSL へ non-trivial な multi-line Bash script を渡す場合は、plain-text temporary helper file より `wsl.exe bash -s -- <arguments>` への stdin pipe を優先する。どちらの形式にも secret を置かない。
+今回の作業で自分が加えた変更を除き、手元の変更は途中で見つけたものも含めてユーザーのものとして扱います。変更済みのファイルを編集する前に、現在の内容と差分を確認してください。自分が変更していない箇所を特定し、できる限り避けて編集します。
 
-## Repository Trust
+同じ箇所で、経緯の分からない変更と依頼内容が大きく衝突する場合は作業を止め、質問を一つに絞って確認してください。無関係な変更をステージに追加したり、上書き、移動、削除したりしてはいけません。
 
-未知または未信頼 repo の command は任意コード実行として扱い、`safe` profile で read-only inspection から始める。runtime/profile が trust を明示している場合、またはユーザーの明示確認後にだけ repository-controlled command を実行する。エージェント自身の判断だけでは trust を昇格させない。破壊的操作、remote mutation、publish、deploy、本番データ、migration、secret handling は引き続き明示承認を必要とする。
+## シェルをまたぐときのパスの扱い
+
+パスの特定、確認、破壊的な操作は同じシェルで行います。再帰的に削除または移動する前に、Windowsでは`Resolve-Path`、LinuxやWSLでは`readlink -f`などを使って実際のパスを求めてください。意図したパスと一致するか、指定した親ディレクトリの配下にあることを確認します。
+
+PowerShellからWSLで複雑な複数行のBashスクリプトを実行するときは、`wsl.exe bash -s -- <arguments>`の標準入力にパイプで渡す方法を優先してください。標準入力で渡す場合も平文の一時ファイルを使う場合も、機密情報は含めません。
+
+## リポジトリを信頼できるか確認する
+
+初めて扱うリポジトリや信頼を確認していないリポジトリでは、コマンドから任意のコードが動く可能性があります。`safe`プロファイルで、読み取り専用の調査から始めてください。
+
+リポジトリが定義したビルド、テスト、インストール、生成などのコマンドを実行できるのは、実行環境や権限プロファイルで信頼済みと明示されている場合か、ユーザーが明示的に許可した場合だけです。エージェントの判断だけで信頼済みに変更してはいけません。
+
+信頼済みでも、破壊的な操作、リモートの変更、公開、デプロイ、本番データの操作、マイグレーション、機密情報の取り扱いには明示的な承認が必要です。
