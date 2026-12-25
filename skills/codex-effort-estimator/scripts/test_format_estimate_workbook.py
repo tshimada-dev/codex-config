@@ -1,6 +1,7 @@
 import unittest
+from io import BytesIO
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 
 import format_estimate_workbook as formatter
 
@@ -24,6 +25,69 @@ AI_HEADERS = [
 
 
 class FormatEstimateWorkbookTest(unittest.TestCase):
+    def trace_workbook(self):
+        wb = Workbook()
+        sizing = wb.active
+        sizing.title = "規模根拠"
+        sizing.append(["分類", "項目", "数量", "根拠", "確度"])
+        sizing.append(["帳票", "月報", 6, "[SRC-01] 仕様書v2 p.18 表3に6種と明記", "明記"])
+        wbs = wb.create_sheet("WBS")
+        wbs.append(["分類", "作業", "根拠", "Low", "Most likely", "High"])
+        wbs.append(["実装", "月報", "[SRC-01] 共通1件と差分5件と仮定", 2, 3, "=E2+2"])
+        wbs.append(["設計", "例外処理", "例外帳票は未確認", 1, 2, 3])
+        return wb, sizing, wbs
+
+    def test_source_link_survives_save_and_tracks_moved_evidence(self):
+        wb, sizing, wbs = self.trace_workbook()
+        sizing["D2"].hyperlink = "https://example.org/spec#page=18"
+        formatter.normalize_presentation_workbook(wb)
+        saved = BytesIO()
+        wb.save(saved)
+        wb = load_workbook(saved)
+        wbs, sizing = wb["03_WBS"], wb["02_規模根拠"]
+        self.assertEqual(wbs["C2"].hyperlink.location, "'02_規模根拠'!D2")
+        self.assertIsNone(wbs["C2"].hyperlink.target)
+        self.assertEqual(sizing["D2"].hyperlink.target, "https://example.org/spec#page=18")
+        self.assertIsNone(wbs["C3"].hyperlink)
+        self.assertEqual(wbs["F2"].value, "=E2+2")
+        self.assertEqual(wbs["E2"].value, 3)
+        self.assertEqual(wbs.max_column, 6)
+        sizing.insert_rows(2)
+        formatter.normalize_presentation_workbook(wb)
+        self.assertEqual(wbs["C2"].hyperlink.location, "'02_規模根拠'!D3")
+        self.assertIn("仮定", wbs["C2"].value)
+        self.assertEqual(formatter.check_source_links(wb), [])
+
+    def test_unresolved_sources_are_never_guessed(self):
+        wb, sizing, wbs = self.trace_workbook()
+        formatter.normalize_presentation_workbook(wb)
+        sizing.append(["別紙", "同名", 2, "[SRC-01] 別紙 p.2"])
+        wbs["C3"] = "[SRC-02] 未確認"
+        formatter.normalize_presentation_workbook(wb)
+        self.assertIsNone(wbs["C2"].hyperlink)
+        self.assertIsNone(wbs["C3"].hyperlink)
+        warnings, _ = formatter.validate_workbook(wb)
+        self.assertTrue(any("SRC-01" in w and "duplicate" in w for w in warnings))
+        self.assertTrue(any("SRC-02" in w and "missing" in w for w in warnings))
+        sizing["D2"] = "[SRC-02]"
+        formatter.normalize_presentation_workbook(wb)
+        self.assertTrue(any("SRC-02" in w and "empty" in w for w in formatter.check_source_links(wb)))
+        self.assertIsNone(wbs["C3"].hyperlink)
+
+    def test_preserve_existing_links_and_warn_on_wrong_target(self):
+        wb, _, wbs = self.trace_workbook()
+        wbs["C2"].hyperlink = "https://example.org/original"
+        formatter.normalize_presentation_workbook(wb)
+        self.assertEqual(wbs["C2"].hyperlink.target, "https://example.org/original")
+        self.assertTrue(any("C2" in w for w in formatter.check_source_links(wb)))
+        wbs["C2"].hyperlink = None
+        formatter.normalize_presentation_workbook(wb)
+        wbs["C2"].hyperlink.location = "'02_規模根拠'!D9"
+        self.assertTrue(any("C2" in w for w in formatter.check_source_links(wb)))
+        wbs["C2"] = "仮定を撤回"
+        formatter.normalize_presentation_workbook(wb)
+        self.assertIsNone(wbs["C2"].hyperlink)
+
     @staticmethod
     def workbook_with_ai_rows(rows):
         workbook = Workbook()

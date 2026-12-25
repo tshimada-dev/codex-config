@@ -13,6 +13,7 @@ import argparse
 import json
 import re
 import sys
+from copy import copy
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,7 @@ try:
     from openpyxl.formatting.rule import ColorScaleRule
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter, range_boundaries
+    from openpyxl.worksheet.hyperlink import Hyperlink
 except ImportError as exc:
     raise SystemExit(
         "openpyxl is required. Use the bundled Codex Python runtime or install openpyxl."
@@ -1930,6 +1932,64 @@ def style_generic_sheet(ws: Any) -> None:
         ws.auto_filter.ref = f"A{header_row}:{get_column_letter(max_col)}{max_row}"
 
 
+SOURCE_MARK = re.compile(r"^\[(SRC-[0-9]+)\](?=\s|$)")
+SOURCE_TOOLTIP = "規模根拠を開く "
+
+
+def basis_cells(ws: Any):
+    if ws is None:
+        return
+    for header in ("根拠", "Basis"):
+        row, columns = find_header_row(ws, {header})
+        if row is not None:
+            for index in range(row + 1, ws.max_row + 1):
+                yield ws.cell(index, columns[header])
+            return
+
+
+def check_source_links(wb: Any, *, refresh: bool = False) -> list[str]:
+    """Resolve explicitly tagged rows after renumbering. Never infer a match from prose."""
+    warnings = []
+    locations = {}
+    for cell in basis_cells(sheet_by_label(wb, "規模根拠")):
+        value = text(cell.value)
+        match = SOURCE_MARK.match(value)
+        if not match:
+            continue
+        key = match[1]
+        if key in locations:
+            warnings.append(f"02_規模根拠!{cell.coordinate}: duplicate source {key}")
+            locations[key] = None
+        elif not value[match.end():].strip():
+            warnings.append(f"02_規模根拠!{cell.coordinate}: empty source {key}")
+            locations[key] = None
+        else:
+            locations[key] = f"'02_規模根拠'!{cell.coordinate}"
+
+    for cell in basis_cells(sheet_by_label(wb, "WBS")):
+        link = cell.hyperlink
+        if refresh and link and not link.target and (link.tooltip or "").startswith(SOURCE_TOOLTIP):
+            cell.hyperlink = None
+            link = None
+        match = SOURCE_MARK.match(text(cell.value))
+        if not match:
+            continue
+        key = match[1]
+        location = locations.get(key)
+        if not location:
+            warnings.append(f"03_WBS!{cell.coordinate}: missing or ambiguous source {key}")
+            continue
+        if refresh and link is None:
+            cell.hyperlink = Hyperlink(ref=cell.coordinate, location=location, tooltip=SOURCE_TOOLTIP + key)
+            font = copy(cell.font)
+            font.underline = "single"
+            font.color = "0563C1"
+            cell.font = font
+        elif link is None or link.target or link.location != location:
+            warnings.append(f"03_WBS!{cell.coordinate}: check link for {key}, expected {location}")
+    return warnings
+
+
 def normalize_presentation_workbook(wb: Any) -> None:
     reuse_context = collect_reuse_context(wb)
     source_summary = sheet_by_label(wb, "結論", "サマリー")
@@ -1958,6 +2018,7 @@ def normalize_presentation_workbook(wb: Any) -> None:
     for ws in wb.worksheets:
         style_generic_sheet(ws)
         ws.sheet_properties.tabColor = TAB_COLORS.get(ws.title, COLORS["border"])
+    check_source_links(wb, refresh=True)
 
 
 def set_full_recalc(wb: Any) -> None:
@@ -1996,6 +2057,7 @@ def validate_workbook(wb: Any) -> tuple[list[str], list[str]]:
     warnings.extend(check_reuse_audit(wb))
     warnings.extend(check_method_dependence_audit(wb))
     warnings.extend(check_functional_count_provenance(wb))
+    warnings.extend(check_source_links(wb))
     warnings.extend(check_breakdown_ai_tags(wb))
     warnings.extend(check_ai_reducibility_bias(wb))
     return warnings, errors

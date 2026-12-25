@@ -21,6 +21,8 @@ Estimate human engineering effort in person-days. Do not estimate price, rates, 
 
 ## WBS Line Guidance
 
+For lines that materially affect effort or schedule, give the source location and distinguish the stated scope from the estimating assumption. Flag unresolved exclusions. In workbook output use the [source IDs and links](workbook-format.md#02_規模根拠) to trace those lines to sizing evidence.
+
 Use project-specific line items, but consider these categories:
 
 | Category | Typical contents |

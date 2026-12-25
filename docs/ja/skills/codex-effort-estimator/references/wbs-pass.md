@@ -1,6 +1,6 @@
 ---
 source: skills/codex-effort-estimator/references/wbs-pass.md
-source_commit: 3c3986354375e465b922e83fd61b6eb45a19caf2
+source_blob: e935cba86b531d0b5fd97cbfca78a59d9614c85c
 canonical: false
 ---
 
@@ -26,6 +26,8 @@ human engineering effort を person-days で見積もります。明示的に求
 10. confidence と estimate を大きく変える facts を示す。
 
 ## WBS Line Guidance
+
+工数や納期を大きく左右する作業行では、原資料の該当箇所を示し、資料に明記された範囲と見積もり上の仮定を区別します。未確定の除外条件も記録します。Excel出力では[出典IDと内部リンク](workbook-format.md#02_規模根拠)で規模根拠までたどれるようにします。
 
 project-specific line items を使いますが、次の categories を検討します:
 

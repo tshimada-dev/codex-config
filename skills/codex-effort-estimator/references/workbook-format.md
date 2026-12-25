@@ -123,11 +123,17 @@ Columns:
 
 `分類`, `項目`, `数量`, `根拠`, `確度`, `WBS/PERTへの反映`
 
+For quantities that materially affect the estimate, start `根拠` with a stable, unique source ID such as `[SRC-01] 仕様書第2版 p.18 表3に帳票6種と明記`. Use a document and page/table, a sheet and cell range, or a ticket and section that the reviewer can reopen. Check relevant footnotes and exclusions. Keep the locator readable even when a shareable link is available. Use `確度` to distinguish an explicit count from an inference or open question. Never invent a locator or expose a private local path.
+
 ### `03_WBS`
 
 Columns:
 
 `分類`, `作業`, `根拠`, `Low`, `Most likely`, `High`, `AI削減区分`, `メモ`
+
+For each material line supported by a sizing row, start `根拠` with that row's ID, a space and the estimating judgment, e.g. `[SRC-01] 共通1件と差分5件と仮定`. Cite additional sources in `メモ`. For direct evidence without a sizing row, give its locator here. Label unsupported assumptions and open questions explicitly. Leave untagged legacy lines intact.
+
+The formatter links each tagged WBS basis to its unique sizing basis. Rerun it after moving rows. Check the warnings for missing, empty or duplicate sources and conflicting manual links. Follow the main links in the saved workbook to verify that each locator supports the stated quantity. The formatter cannot verify the underlying document.
 
 `AI削減区分` values: `定型実装`, `コード隣接`, `複雑実装`, `検証重`, `削減不可`, `対象外`.
 
