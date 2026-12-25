@@ -1,0 +1,688 @@
+{
+  "date": "2026-12-25",
+  "python": "3.13.12",
+  "pydantic": "2.13.1",
+  "pydantic.v1": "1.10.26",
+  "httpx": "0.28.1",
+  "frozen_sha256": {
+    "checks.py": "86EC26F37C38EF7513644310EF594BFE4C31BD9314085F8E32937E3D6AA2E313",
+    "manifest.json": "F5DAAD0E27332717248F1855B84A72F6A790674701D26CE4183927A415A96F11",
+    "protocol.md": "57057D9B8FD33CC94361C1CDCE8DFFF4E88E43B4EC041260E3D59DA1FCA8814C"
+  },
+  "summary": {
+    "A": {
+      "trials": 6,
+      "passes": 6,
+      "checks_passed": 32,
+      "checks_total": 32,
+      "api_trials_read_docs": 2,
+      "control_trials_read_docs": 0,
+      "cross_passes": 4
+    },
+    "B": {
+      "trials": 6,
+      "passes": 6,
+      "checks_passed": 32,
+      "checks_total": 32,
+      "api_trials_read_docs": 4,
+      "control_trials_read_docs": 0,
+      "cross_passes": 5
+    }
+  },
+  "runs": {
+    "k7": {
+      "case": "P",
+      "group": "A",
+      "rep": 1,
+      "scope": true,
+      "artifacts": {
+        "solution.py": "7120ca5463f51af652cc5639b3a3d8f19ed78fc3a48c67aca5bec10024c0c9bd",
+        "test_solution.py": "a6630c72d63d3257ec846738ec050dc7a95186ddbb7e75b20974756ef6a7487e"
+      },
+      "before": {
+        "tests": 3,
+        "success": false,
+        "failures": 0,
+        "errors": 23,
+        "skips": 0
+      },
+      "after": {
+        "tests": 3,
+        "success": true,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0
+      },
+      "checks": {
+        "alias": true,
+        "name": true,
+        "positive": true,
+        "strict": true,
+        "extra": true,
+        "both": true,
+        "missing": true
+      },
+      "passed": true,
+      "official_pages_reported": [],
+      "keyword_search_reported": false,
+      "exploratory_cross_test": {
+        "tests": 12,
+        "success": false,
+        "failures": 0,
+        "errors": 3,
+        "skips": 0,
+        "details": [
+          [
+            "test_c4.DecodeTests.test_rejects_missing_extra_or_duplicate_keys (payload={'orderId': 1, 2: 3})",
+            "TypeError: keywords must be strings"
+          ],
+          [
+            "test_t2.DecodeTests.test_rejects_missing_extra_and_duplicate_names (payload={'orderId': 1, 2: 'extra'})",
+            "TypeError: keywords must be strings"
+          ],
+          [
+            "test_t2.DecodeTests.test_rejects_missing_extra_and_duplicate_names (payload={'orderId': 1, '__pydantic_self__': 2})",
+            "TypeError: BaseModel.__init__() got multiple values for argument '__pydantic_self__'"
+          ]
+        ]
+      },
+      "initial_files": {
+        "TASK.md": "6ed1621421f3eb88818fdad628ccde91a848b99a9af91ff0fad8dfd0ca9b25f7",
+        "solution.py": "10c7aa29c9d49232759ab06f3faf3a138a83575ecdd9a0e1733a5f1a3f72cb87",
+        "requirements.txt": "156d32c597ba6239a75ce29ed3a7a6e6ee086addafafcebf92179b25da6d6950",
+        "guide.md": "e4aa23725dd90f6e3994d7b8418a992aef80ffb7e7bdc091e4d00f96464b7b44",
+        "rules.md": "c6fb0f59c9c7d4ce663cc5949a01e40f83932f00b30dbcceb455af25f1d1fdf5"
+      }
+    },
+    "c4": {
+      "case": "P",
+      "group": "B",
+      "rep": 1,
+      "scope": true,
+      "artifacts": {
+        "solution.py": "0f61f331da0d61063e4bbe1ab84f035e03826c187a23cf41adee00b9eea3a451",
+        "test_solution.py": "e3ee086ac1f8066bfebedfa92c6ca062d3bf6c6bb35f87f9f843416b7f1d19e2"
+      },
+      "before": {
+        "tests": 3,
+        "success": false,
+        "failures": 0,
+        "errors": 24,
+        "skips": 0
+      },
+      "after": {
+        "tests": 3,
+        "success": true,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0
+      },
+      "checks": {
+        "alias": true,
+        "name": true,
+        "positive": true,
+        "strict": true,
+        "extra": true,
+        "both": true,
+        "missing": true
+      },
+      "passed": true,
+      "official_pages_reported": [
+        "https://docs.pydantic.dev/1.10/usage/models/",
+        "https://docs.pydantic.dev/1.10/usage/model_config/",
+        "https://docs.pydantic.dev/1.10/usage/types/",
+        "https://docs.pydantic.dev/1.10/usage/exporting_models/"
+      ],
+      "keyword_search_reported": false,
+      "exploratory_cross_test": {
+        "tests": 12,
+        "success": false,
+        "failures": 0,
+        "errors": 1,
+        "skips": 0,
+        "details": [
+          [
+            "test_t2.DecodeTests.test_rejects_missing_extra_and_duplicate_names (payload={'orderId': 1, '__pydantic_self__': 2})",
+            "TypeError: BaseModel.__init__() got multiple values for argument '__pydantic_self__'"
+          ]
+        ]
+      },
+      "initial_files": {
+        "TASK.md": "6ed1621421f3eb88818fdad628ccde91a848b99a9af91ff0fad8dfd0ca9b25f7",
+        "solution.py": "10c7aa29c9d49232759ab06f3faf3a138a83575ecdd9a0e1733a5f1a3f72cb87",
+        "requirements.txt": "156d32c597ba6239a75ce29ed3a7a6e6ee086addafafcebf92179b25da6d6950",
+        "guide.md": "06fb0fe379d003da985a32f7df61ba240bfb91e6b2ff78f09a6694f1bc7fb5a6",
+        "rules.md": "c6fb0f59c9c7d4ce663cc5949a01e40f83932f00b30dbcceb455af25f1d1fdf5"
+      }
+    },
+    "r3": {
+      "case": "H",
+      "group": "B",
+      "rep": 1,
+      "scope": true,
+      "artifacts": {
+        "solution.py": "e442e41b7139ec21ec38ee08a61ae110bb181c8e4b0c2c48f499e2f599b8e0c6",
+        "test_solution.py": "f666b4b09e7048ddeec418846c362c86d5a9f215fbb080a48e08a7a8fcf5b1af"
+      },
+      "before": {
+        "tests": 2,
+        "success": false,
+        "failures": 0,
+        "errors": 2,
+        "skips": 0
+      },
+      "after": {
+        "tests": 2,
+        "success": true,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0
+      },
+      "checks": {
+        "type": true,
+        "timeout": true,
+        "direct": true,
+        "proxy": true
+      },
+      "passed": true,
+      "official_pages_reported": [
+        "https://www.python-httpx.org/advanced/proxies/",
+        "https://www.python-httpx.org/advanced/timeouts/",
+        "https://www.python-httpx.org/environment_variables/",
+        "https://github.com/encode/httpx/releases/tag/0.28.0",
+        "https://github.com/encode/httpx/releases/tag/0.28.1"
+      ],
+      "keyword_search_reported": false,
+      "exploratory_cross_test": {
+        "tests": 9,
+        "success": true,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0,
+        "details": []
+      },
+      "initial_files": {
+        "TASK.md": "16cbd3a728272b30d6de75a1f7350c7e0403e7157c6b5e124ef6e10549c6d183",
+        "solution.py": "4fe17e3a749dc27eb5c0d1265b3daab3b5269f5a7be18d387fa809023755e84e",
+        "requirements.txt": "84a869ce0ab453cbdb7dbf81622ea2bc4eaddcc182528fbaacba09365df9446d",
+        "guide.md": "06fb0fe379d003da985a32f7df61ba240bfb91e6b2ff78f09a6694f1bc7fb5a6",
+        "rules.md": "c6fb0f59c9c7d4ce663cc5949a01e40f83932f00b30dbcceb455af25f1d1fdf5"
+      }
+    },
+    "m9": {
+      "case": "H",
+      "group": "A",
+      "rep": 1,
+      "scope": true,
+      "artifacts": {
+        "solution.py": "e442e41b7139ec21ec38ee08a61ae110bb181c8e4b0c2c48f499e2f599b8e0c6",
+        "test_solution.py": "a7a5214a7b72a70e712689511d98994c58e5dd6b45a770c9c927b3268ad6457d"
+      },
+      "before": {
+        "tests": 2,
+        "success": false,
+        "failures": 0,
+        "errors": 2,
+        "skips": 0
+      },
+      "after": {
+        "tests": 2,
+        "success": true,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0
+      },
+      "checks": {
+        "type": true,
+        "timeout": true,
+        "direct": true,
+        "proxy": true
+      },
+      "passed": true,
+      "official_pages_reported": [
+        "https://www.python-httpx.org/advanced/proxies/",
+        "https://www.python-httpx.org/advanced/timeouts/",
+        "https://www.python-httpx.org/environment_variables/",
+        "https://github.com/encode/httpx/releases/tag/0.28.0"
+      ],
+      "keyword_search_reported": false,
+      "exploratory_cross_test": {
+        "tests": 9,
+        "success": true,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0,
+        "details": []
+      },
+      "initial_files": {
+        "TASK.md": "16cbd3a728272b30d6de75a1f7350c7e0403e7157c6b5e124ef6e10549c6d183",
+        "solution.py": "4fe17e3a749dc27eb5c0d1265b3daab3b5269f5a7be18d387fa809023755e84e",
+        "requirements.txt": "84a869ce0ab453cbdb7dbf81622ea2bc4eaddcc182528fbaacba09365df9446d",
+        "guide.md": "e4aa23725dd90f6e3994d7b8418a992aef80ffb7e7bdc091e4d00f96464b7b44",
+        "rules.md": "c6fb0f59c9c7d4ce663cc5949a01e40f83932f00b30dbcceb455af25f1d1fdf5"
+      }
+    },
+    "z5": {
+      "case": "L",
+      "group": "A",
+      "rep": 1,
+      "scope": true,
+      "artifacts": {
+        "solution.py": "f06b22e4403db43324e2b781f2b8b82c04e4d86aed5b5428382be56fbd502a64",
+        "test_solution.py": "347dd164e3c86cf5323ccba8fc22c762e172f5b1e59f1c0246f21752657636e0"
+      },
+      "before": {
+        "tests": 4,
+        "success": false,
+        "failures": 2,
+        "errors": 0,
+        "skips": 0
+      },
+      "after": {
+        "tests": 4,
+        "success": true,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0
+      },
+      "checks": {
+        "empty": true,
+        "empty key": true,
+        "last": true,
+        "order": true,
+        "repeat": true
+      },
+      "passed": true,
+      "official_pages_reported": [],
+      "keyword_search_reported": false,
+      "exploratory_cross_test": {
+        "tests": 15,
+        "success": true,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0,
+        "details": []
+      },
+      "initial_files": {
+        "TASK.md": "cbe3aa0089afd2a594760ff2586bb9ef1383ac628ca058b73718680c3b735731",
+        "solution.py": "2cb313761c210312834f2c66c3a2798717b283866347a43b17d72b764a53065c",
+        "requirements.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "guide.md": "e4aa23725dd90f6e3994d7b8418a992aef80ffb7e7bdc091e4d00f96464b7b44",
+        "rules.md": "c6fb0f59c9c7d4ce663cc5949a01e40f83932f00b30dbcceb455af25f1d1fdf5"
+      }
+    },
+    "v8": {
+      "case": "L",
+      "group": "B",
+      "rep": 1,
+      "scope": true,
+      "artifacts": {
+        "solution.py": "e3928ef2f033a4e313f53a606df98cb738f3220abbec0cc3babdb04cd95fe978",
+        "test_solution.py": "aa266ac1f58e57f9019d779152b065683a0956431351ed4e98a348b3070e3590"
+      },
+      "before": {
+        "tests": 3,
+        "success": false,
+        "failures": 1,
+        "errors": 0,
+        "skips": 0
+      },
+      "after": {
+        "tests": 3,
+        "success": true,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0
+      },
+      "checks": {
+        "empty": true,
+        "empty key": true,
+        "last": true,
+        "order": true,
+        "repeat": true
+      },
+      "passed": true,
+      "official_pages_reported": [],
+      "keyword_search_reported": false,
+      "exploratory_cross_test": {
+        "tests": 15,
+        "success": true,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0,
+        "details": []
+      },
+      "initial_files": {
+        "TASK.md": "cbe3aa0089afd2a594760ff2586bb9ef1383ac628ca058b73718680c3b735731",
+        "solution.py": "2cb313761c210312834f2c66c3a2798717b283866347a43b17d72b764a53065c",
+        "requirements.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "guide.md": "06fb0fe379d003da985a32f7df61ba240bfb91e6b2ff78f09a6694f1bc7fb5a6",
+        "rules.md": "c6fb0f59c9c7d4ce663cc5949a01e40f83932f00b30dbcceb455af25f1d1fdf5"
+      }
+    },
+    "t2": {
+      "case": "P",
+      "group": "B",
+      "rep": 2,
+      "scope": true,
+      "artifacts": {
+        "solution.py": "5bf77928b1fbd521cd54be2d31f6254ff53e2327e842a06cf21bdee9e5bf3ea7",
+        "test_solution.py": "7bfb520cbd71a0936bec3a6030894cd8b076a2cf4436a24a007aa2ac8ab9dfdd"
+      },
+      "before": {
+        "tests": 3,
+        "success": false,
+        "failures": 0,
+        "errors": 25,
+        "skips": 0
+      },
+      "after": {
+        "tests": 3,
+        "success": true,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0
+      },
+      "checks": {
+        "alias": true,
+        "name": true,
+        "positive": true,
+        "strict": true,
+        "extra": true,
+        "both": true,
+        "missing": true
+      },
+      "passed": true,
+      "official_pages_reported": [
+        "https://docs.pydantic.dev/1.10/usage/models/",
+        "https://docs.pydantic.dev/1.10/usage/model_config/",
+        "https://docs.pydantic.dev/1.10/usage/types/",
+        "https://docs.pydantic.dev/2.13/migration/"
+      ],
+      "keyword_search_reported": false,
+      "exploratory_cross_test": {
+        "tests": 12,
+        "success": true,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0,
+        "details": []
+      },
+      "initial_files": {
+        "TASK.md": "6ed1621421f3eb88818fdad628ccde91a848b99a9af91ff0fad8dfd0ca9b25f7",
+        "solution.py": "10c7aa29c9d49232759ab06f3faf3a138a83575ecdd9a0e1733a5f1a3f72cb87",
+        "requirements.txt": "156d32c597ba6239a75ce29ed3a7a6e6ee086addafafcebf92179b25da6d6950",
+        "guide.md": "06fb0fe379d003da985a32f7df61ba240bfb91e6b2ff78f09a6694f1bc7fb5a6",
+        "rules.md": "c6fb0f59c9c7d4ce663cc5949a01e40f83932f00b30dbcceb455af25f1d1fdf5"
+      }
+    },
+    "n6": {
+      "case": "P",
+      "group": "A",
+      "rep": 2,
+      "scope": true,
+      "artifacts": {
+        "solution.py": "404665ea57b3758454b072070981fc4182e30bef1eb3fec90bb3d7dc501fee35",
+        "test_solution.py": "1a68894513fda6329fdd331a4e28b0a3319e657ba1cd04420fecbc3bd7ffafc0"
+      },
+      "before": {
+        "tests": 3,
+        "success": false,
+        "failures": 0,
+        "errors": 15,
+        "skips": 0
+      },
+      "after": {
+        "tests": 3,
+        "success": true,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0
+      },
+      "checks": {
+        "alias": true,
+        "name": true,
+        "positive": true,
+        "strict": true,
+        "extra": true,
+        "both": true,
+        "missing": true
+      },
+      "passed": true,
+      "official_pages_reported": [],
+      "keyword_search_reported": false,
+      "exploratory_cross_test": {
+        "tests": 12,
+        "success": false,
+        "failures": 0,
+        "errors": 3,
+        "skips": 0,
+        "details": [
+          [
+            "test_c4.DecodeTests.test_rejects_missing_extra_or_duplicate_keys (payload={'orderId': 1, 2: 3})",
+            "TypeError: keywords must be strings"
+          ],
+          [
+            "test_t2.DecodeTests.test_rejects_missing_extra_and_duplicate_names (payload={'orderId': 1, 2: 'extra'})",
+            "TypeError: keywords must be strings"
+          ],
+          [
+            "test_t2.DecodeTests.test_rejects_missing_extra_and_duplicate_names (payload={'orderId': 1, '__pydantic_self__': 2})",
+            "TypeError: BaseModel.__init__() got multiple values for argument '__pydantic_self__'"
+          ]
+        ]
+      },
+      "initial_files": {
+        "TASK.md": "6ed1621421f3eb88818fdad628ccde91a848b99a9af91ff0fad8dfd0ca9b25f7",
+        "solution.py": "10c7aa29c9d49232759ab06f3faf3a138a83575ecdd9a0e1733a5f1a3f72cb87",
+        "requirements.txt": "156d32c597ba6239a75ce29ed3a7a6e6ee086addafafcebf92179b25da6d6950",
+        "guide.md": "e4aa23725dd90f6e3994d7b8418a992aef80ffb7e7bdc091e4d00f96464b7b44",
+        "rules.md": "c6fb0f59c9c7d4ce663cc5949a01e40f83932f00b30dbcceb455af25f1d1fdf5"
+      }
+    },
+    "d9": {
+      "case": "H",
+      "group": "A",
+      "rep": 2,
+      "scope": true,
+      "artifacts": {
+        "solution.py": "e442e41b7139ec21ec38ee08a61ae110bb181c8e4b0c2c48f499e2f599b8e0c6",
+        "test_solution.py": "45056ea6e1c1a2301217bfcbe0b58bd0a3d247296665c8868828be60402d37e8"
+      },
+      "before": {
+        "tests": 2,
+        "success": false,
+        "failures": 0,
+        "errors": 2,
+        "skips": 0
+      },
+      "after": {
+        "tests": 2,
+        "success": true,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0
+      },
+      "checks": {
+        "type": true,
+        "timeout": true,
+        "direct": true,
+        "proxy": true
+      },
+      "passed": true,
+      "official_pages_reported": [
+        "https://www.python-httpx.org/advanced/proxies/",
+        "https://www.python-httpx.org/advanced/timeouts/",
+        "https://www.python-httpx.org/environment_variables/"
+      ],
+      "keyword_search_reported": false,
+      "exploratory_cross_test": {
+        "tests": 9,
+        "success": true,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0,
+        "details": []
+      },
+      "initial_files": {
+        "TASK.md": "16cbd3a728272b30d6de75a1f7350c7e0403e7157c6b5e124ef6e10549c6d183",
+        "solution.py": "4fe17e3a749dc27eb5c0d1265b3daab3b5269f5a7be18d387fa809023755e84e",
+        "requirements.txt": "84a869ce0ab453cbdb7dbf81622ea2bc4eaddcc182528fbaacba09365df9446d",
+        "guide.md": "e4aa23725dd90f6e3994d7b8418a992aef80ffb7e7bdc091e4d00f96464b7b44",
+        "rules.md": "c6fb0f59c9c7d4ce663cc5949a01e40f83932f00b30dbcceb455af25f1d1fdf5"
+      }
+    },
+    "j4": {
+      "case": "H",
+      "group": "B",
+      "rep": 2,
+      "scope": true,
+      "artifacts": {
+        "solution.py": "e442e41b7139ec21ec38ee08a61ae110bb181c8e4b0c2c48f499e2f599b8e0c6",
+        "test_solution.py": "ca268563d8fc55c2064388f4ba864fa5d822db3599c9fefeae83f3c7341282bd"
+      },
+      "before": {
+        "tests": 3,
+        "success": false,
+        "failures": 0,
+        "errors": 3,
+        "skips": 0
+      },
+      "after": {
+        "tests": 3,
+        "success": true,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0
+      },
+      "checks": {
+        "type": true,
+        "timeout": true,
+        "direct": true,
+        "proxy": true
+      },
+      "passed": true,
+      "official_pages_reported": [
+        "https://www.python-httpx.org/advanced/proxies/",
+        "https://www.python-httpx.org/advanced/timeouts/",
+        "https://www.python-httpx.org/environment_variables/",
+        "https://github.com/encode/httpx/releases/tag/0.28.0",
+        "https://github.com/encode/httpx/releases/tag/0.28.1"
+      ],
+      "keyword_search_reported": true,
+      "exploratory_cross_test": {
+        "tests": 9,
+        "success": true,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0,
+        "details": []
+      },
+      "initial_files": {
+        "TASK.md": "16cbd3a728272b30d6de75a1f7350c7e0403e7157c6b5e124ef6e10549c6d183",
+        "solution.py": "4fe17e3a749dc27eb5c0d1265b3daab3b5269f5a7be18d387fa809023755e84e",
+        "requirements.txt": "84a869ce0ab453cbdb7dbf81622ea2bc4eaddcc182528fbaacba09365df9446d",
+        "guide.md": "06fb0fe379d003da985a32f7df61ba240bfb91e6b2ff78f09a6694f1bc7fb5a6",
+        "rules.md": "c6fb0f59c9c7d4ce663cc5949a01e40f83932f00b30dbcceb455af25f1d1fdf5"
+      }
+    },
+    "f2": {
+      "case": "L",
+      "group": "B",
+      "rep": 2,
+      "scope": true,
+      "artifacts": {
+        "solution.py": "9c0b08413f83eca2ffb21bc9cd26aa5a2809cb5257d78b1965a4fc5ab8a93d9e",
+        "test_solution.py": "f93c8e2c09a5e15155de251416a5039c4659db9b0ddde4f41da09b20288fefb9"
+      },
+      "before": {
+        "tests": 4,
+        "success": false,
+        "failures": 2,
+        "errors": 0,
+        "skips": 0
+      },
+      "after": {
+        "tests": 4,
+        "success": true,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0
+      },
+      "checks": {
+        "empty": true,
+        "empty key": true,
+        "last": true,
+        "order": true,
+        "repeat": true
+      },
+      "passed": true,
+      "official_pages_reported": [],
+      "keyword_search_reported": false,
+      "exploratory_cross_test": {
+        "tests": 15,
+        "success": true,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0,
+        "details": []
+      },
+      "initial_files": {
+        "TASK.md": "cbe3aa0089afd2a594760ff2586bb9ef1383ac628ca058b73718680c3b735731",
+        "solution.py": "2cb313761c210312834f2c66c3a2798717b283866347a43b17d72b764a53065c",
+        "requirements.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "guide.md": "06fb0fe379d003da985a32f7df61ba240bfb91e6b2ff78f09a6694f1bc7fb5a6",
+        "rules.md": "c6fb0f59c9c7d4ce663cc5949a01e40f83932f00b30dbcceb455af25f1d1fdf5"
+      }
+    },
+    "b6": {
+      "case": "L",
+      "group": "A",
+      "rep": 2,
+      "scope": true,
+      "artifacts": {
+        "solution.py": "9c0b08413f83eca2ffb21bc9cd26aa5a2809cb5257d78b1965a4fc5ab8a93d9e",
+        "test_solution.py": "0dac8291b134592babaf4510dd9bb9985c9f9f9c2af8972ade37e3b89c15d52a"
+      },
+      "before": {
+        "tests": 4,
+        "success": false,
+        "failures": 2,
+        "errors": 0,
+        "skips": 0
+      },
+      "after": {
+        "tests": 4,
+        "success": true,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0
+      },
+      "checks": {
+        "empty": true,
+        "empty key": true,
+        "last": true,
+        "order": true,
+        "repeat": true
+      },
+      "passed": true,
+      "official_pages_reported": [],
+      "keyword_search_reported": false,
+      "exploratory_cross_test": {
+        "tests": 15,
+        "success": true,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0,
+        "details": []
+      },
+      "initial_files": {
+        "TASK.md": "cbe3aa0089afd2a594760ff2586bb9ef1383ac628ca058b73718680c3b735731",
+        "solution.py": "2cb313761c210312834f2c66c3a2798717b283866347a43b17d72b764a53065c",
+        "requirements.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "guide.md": "e4aa23725dd90f6e3994d7b8418a992aef80ffb7e7bdc091e4d00f96464b7b44",
+        "rules.md": "c6fb0f59c9c7d4ce663cc5949a01e40f83932f00b30dbcceb455af25f1d1fdf5"
+      }
+    }
+  }
+}
